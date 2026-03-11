@@ -62,6 +62,54 @@
             border-radius: 3px;
             padding: 2px 4px;
         }
+
+        /* 優化行事曆事件的文字顯示 */
+        .fc-event-title {
+            font-size: 0.85rem;
+            font-weight: 500;
+            padding: 2px 4px;
+            white-space: nowrap !important; /* 強制不換行 */
+            overflow: hidden !important;
+            text-overflow: ellipsis !important; /* 超出顯示... */
+        }
+        
+        /* 隱藏預設的時間標籤，把空間還給文字 */
+        .fc-event-time {
+            display: none !important;
+        }
+        /* ==========================================
+           手機版行事曆工具列優化 (響應式排版)
+           ========================================== */
+        @media (max-width: 768px) {
+            .fc-header-toolbar {
+                flex-direction: column !important;
+                gap: 15px; /* 增加上下區塊的間距 */
+                margin-bottom: 1.5em !important;
+            }
+            
+            .fc-toolbar-chunk {
+                display: flex;
+                justify-content: center;
+                flex-wrap: wrap;
+                width: 100%;
+                gap: 5px;
+            }
+
+            /* 【關鍵修改】改變這三個區塊的顯示順序 */
+            .fc-header-toolbar .fc-toolbar-chunk:nth-child(1) { order: 2; } /* 控制按鈕 (< > 返回) 放中間 */
+            .fc-header-toolbar .fc-toolbar-chunk:nth-child(2) { order: 1; margin-bottom: 5px; } /* 標題 (年月) 放最上面 */
+            .fc-header-toolbar .fc-toolbar-chunk:nth-child(3) { order: 3; } /* 視圖切換 (月/週/日/清單) 放最下面 */
+
+            .fc-toolbar-title {
+                font-size: 1.5rem !important;
+                text-align: center;
+                font-weight: bold;
+            }
+
+            .fc-button {
+                white-space: nowrap !important;
+            }
+        }
     </style>
 </head>
 <body>
@@ -86,23 +134,41 @@
     document.addEventListener('DOMContentLoaded', function() {
         var calendarEl = document.getElementById('calendar');
 
+        // 1. 【修改】手機版預設開啟「月清單 (listMonth)」模式
+        var isMobile = window.innerWidth < 768;
+        var defaultView = isMobile ? 'listMonth' : 'dayGridMonth';
+
         var calendar = new FullCalendar.Calendar(calendarEl, {
-            initialView: 'dayGridMonth',
+            initialView: defaultView,
+            locale: 'zh-tw',
             headerToolbar: {
                 left: 'prev,next today',
                 center: 'title',
-                right: 'dayGridMonth,timeGridWeek,timeGridDay,listMonth' // 加入清單檢視，方便商務查閱
+                // 2. 【修改】將最右邊的按鈕從 listWeek 改為 listMonth
+                right: 'dayGridMonth,timeGridWeek,timeGridDay,listMonth'
             },
-            locale: 'zh-tw',
             buttonText: {
                 today: '返回今日',
                 month: '月檢視',
                 week: '週檢視',
                 day: '日檢視',
-                list: '清單'
+                // 3. 【修改】讓「月清單」按鈕顯示文字為「清單」
+                listMonth: '清單'
             },
-            height: 'auto', // 讓高度自動適應內容
+            height: 'auto',
             events: 'api/get_events.php',
+            eventDisplay: 'block', 
+            displayEventTime: false, 
+            // ... (底下的 eventDidMount 等設定保持不變) ...
+
+            // 啟用滑鼠懸停提示 (Tooltip) 功能
+            eventDidMount: function(info) {
+                if (info.event.extendedProps.description) {
+                    // 將後端傳來的 description 設定為 HTML 原生的 title 屬性
+                    info.el.setAttribute('title', info.event.extendedProps.description);
+                }
+                info.el.style.cursor = 'pointer';
+            },
             
             eventClick: function(info) {
                 // 將來這裡可以改成彈出一個漂亮的 Bootstrap Modal 顯示詳細資訊
