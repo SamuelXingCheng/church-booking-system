@@ -2,7 +2,6 @@
 // admin.php
 session_start();
 
-// 系統登入驗證鎖：若未登入則強制導向 login.php
 if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
     header('Location: login.php');
     exit;
@@ -10,22 +9,26 @@ if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== tru
 
 require_once 'includes/db.php';
 
-// 撈取所有預約紀錄 (依建立順序反向排列，最新的在最上面)
 try {
+    // 撈取所有預約紀錄
     $sql = "SELECT b.*, r.name AS resource_name, r.type AS resource_type 
             FROM bookings b
             JOIN resources r ON b.resource_id = r.id
             ORDER BY b.id DESC";
     $stmt = $pdo->query($sql);
     $bookings = $stmt->fetchAll();
+
+    // 同時撈取所有資源清單 (供編輯/新增表單的下拉選單使用)
+    $res_stmt = $pdo->query("SELECT * FROM resources ORDER BY type DESC, id ASC");
+    $all_resources = $res_stmt->fetchAll();
+
 } catch (PDOException $e) {
     die("系統錯誤：無法取得申請清單。");
 }
 
-// 狀態對應的中文與標籤顏色
 $status_map = [
     'awaiting_signature' => ['text' => '待負責人簽名', 'class' => 'bg-secondary'],
-    'pending' => ['text' => '待管理員審核', 'class' => 'bg-warning text-dark'],
+    'pending' => ['text' => '待審核', 'class' => 'bg-warning text-dark'],
     'approved' => ['text' => '已核准', 'class' => 'bg-success'],
     'rejected' => ['text' => '已退回', 'class' => 'bg-danger']
 ];
@@ -40,163 +43,282 @@ $status_map = [
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <style>
         body { background-color: #f4f6f9; color: #333333; font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif; padding-top: 40px; padding-bottom: 60px; }
-        .sys-container { background: #ffffff; padding: 30px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); border: 1px solid #e0e0e0; max-width: 1200px; margin: 0 auto; }
+        .sys-container { background: #ffffff; padding: 30px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); border: 1px solid #e0e0e0; max-width: 1400px; margin: 0 auto; }
         .sys-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0056b3; padding-bottom: 15px; margin-bottom: 25px; }
         .sys-title { color: #0056b3; font-weight: bold; margin: 0; font-size: 1.5rem; }
-        .table th { background-color: #f8f9fa; color: #495057; font-weight: 600; }
-        .img-preview { width: 100%; max-width: 250px; border: 1px solid #dee2e6; border-radius: 4px; margin-top: 5px; }
-        .modal-title { font-weight: bold; color: #0056b3; }
-        .section-label { font-weight: bold; border-bottom: 1px solid #dee2e6; padding-bottom: 8px; margin-bottom: 12px; margin-top: 20px; color: #495057; }
+        .table th { background-color: #f8f9fa; color: #495057; font-weight: 600; white-space: nowrap; }
+        .img-preview { width: 100%; max-width: 200px; border: 1px solid #dee2e6; border-radius: 4px; margin-top: 5px; }
+        .section-label { font-weight: bold; border-bottom: 1px solid #dee2e6; padding-bottom: 8px; margin-bottom: 12px; margin-top: 20px; color: #0056b3; }
+        .action-btns { display: flex; gap: 5px; }
     </style>
 </head>
 <body>
 
 <div class="container-fluid">
     <div class="sys-container">
+        
         <div class="sys-header">
-            <h2 class="sys-title">總執事室審核作業</h2>
+            <h2 class="sys-title">總執事室訂單管理</h2>
             <div>
+                <button class="btn btn-success btn-sm me-2 fw-bold" data-bs-toggle="modal" data-bs-target="#addBookingModal">＋ 手動建單</button>
+                <a href="admin_resources.php" class="btn btn-info text-white btn-sm me-2">資源管理</a>
                 <a href="index.php" class="btn btn-outline-secondary btn-sm me-2">返回排程檢視</a>
                 <a href="logout.php" class="btn btn-danger btn-sm">登出系統</a>
             </div>
         </div>
 
-        <table class="table table-hover table-bordered align-middle">
-            <thead>
-                <tr>
-                    <th style="width: 8%;">編號</th>
-                    <th style="width: 12%;">狀態</th>
-                    <th style="width: 20%;">借用項目</th>
-                    <th style="width: 15%;">申請人</th>
-                    <th style="width: 15%;">大區/小區</th>
-                    <th style="width: 20%;">借用時間</th>
-                    <th style="width: 10%;">操作</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php if (empty($bookings)): ?>
-                    <tr><td colspan="7" class="text-center text-muted py-4">目前尚無任何申請紀錄</td></tr>
-                <?php else: ?>
-                    <?php foreach ($bookings as $b): ?>
-                        <tr>
-                            <td>#<?= $b['id'] ?></td>
-                            <td>
-                                <span class="badge <?= $status_map[$b['status']]['class'] ?>">
-                                    <?= $status_map[$b['status']]['text'] ?>
-                                </span>
-                            </td>
-                            <td>
-                                <?= htmlspecialchars($b['resource_name']) ?><br>
-                                <small class="text-muted"><?= $b['usage_type'] == 'personal' ? '(個人借用)' : '(教會公務)' ?></small>
-                            </td>
-                            <td><?= htmlspecialchars($b['applicant_name']) ?></td>
-                            <td><?= htmlspecialchars($b['district']) ?></td>
-                            <td>
-                                <small>
-                                    起：<?= $b['start_time'] ?><br>
-                                    迄：<?= $b['end_time'] ?>
-                                </small>
-                            </td>
-                            <td>
-                                <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modal-<?= $b['id'] ?>">
-                                    查看明細
-                                </button>
-                            </td>
-                        </tr>
+        <?php if (isset($_SESSION['message'])): ?>
+            <div class="alert alert-success alert-dismissible fade show" role="alert">
+                <?= htmlspecialchars($_SESSION['message']) ?>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+            <?php unset($_SESSION['message']); ?>
+        <?php endif; ?>
 
-                        <div class="modal fade" id="modal-<?= $b['id'] ?>" tabindex="-1" aria-hidden="true">
-                            <div class="modal-dialog modal-lg modal-dialog-scrollable">
-                                <div class="modal-content">
-                                    <div class="modal-header bg-light">
-                                        <h5 class="modal-title">申請單明細 #<?= $b['id'] ?></h5>
-                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <div class="table-responsive">
+            <table class="table table-hover table-bordered align-middle" style="font-size: 0.95rem;">
+                <thead>
+                    <tr>
+                        <th>編號</th>
+                        <th>狀態</th>
+                        <th>借用項目</th>
+                        <th>申請人</th>
+                        <th>使用時間</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($bookings)): ?>
+                        <tr><td colspan="6" class="text-center text-muted py-4">目前尚無任何申請紀錄</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($bookings as $b): ?>
+                            <tr>
+                                <td>#<?= $b['id'] ?></td>
+                                <td>
+                                    <span class="badge <?= $status_map[$b['status']]['class'] ?>">
+                                        <?= $status_map[$b['status']]['text'] ?>
+                                    </span>
+                                </td>
+                                <td>
+                                    <strong class="text-primary"><?= htmlspecialchars($b['resource_name']) ?></strong><br>
+                                    <small class="text-muted"><?= $b['usage_type'] == 'personal' ? '個人借用' : '教會公務' ?></small>
+                                </td>
+                                <td><?= htmlspecialchars($b['applicant_name']) ?><br><small class="text-muted"><?= htmlspecialchars($b['district']) ?></small></td>
+                                <td><small>起：<?= date('Y-m-d H:i', strtotime($b['start_time'])) ?><br>迄：<?= date('Y-m-d H:i', strtotime($b['end_time'])) ?></small></td>
+                                <td>
+                                    <div class="action-btns">
+                                        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modal-<?= $b['id'] ?>">明細 / 審核</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editModal-<?= $b['id'] ?>">編輯</button>
+                                        <form action="admin_action.php" method="POST" class="m-0">
+                                            <input type="hidden" name="action" value="delete">
+                                            <input type="hidden" name="booking_id" value="<?= $b['id'] ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('警告：確定要徹底刪除 #<?= $b['id'] ?> 嗎？此操作無法復原。');">刪除</button>
+                                        </form>
                                     </div>
-                                    <div class="modal-body">
-                                        <div class="section-label">基本資訊</div>
-                                        <div class="row mb-2">
-                                            <div class="col-md-3 text-muted">使用事由</div>
-                                            <div class="col-md-9"><?= nl2br(htmlspecialchars($b['purpose'])) ?></div>
-                                        </div>
-                                        <div class="row mb-2">
-                                            <div class="col-md-3 text-muted">聯絡電話</div>
-                                            <div class="col-md-9"><?= htmlspecialchars($b['phone']) ?></div>
-                                        </div>
-                                        
-                                        <?php if ($b['resource_type'] == 'vehicle'): ?>
-                                            <div class="section-label">車輛專用資訊</div>
-                                            <div class="row mb-2">
-                                                <div class="col-md-3 text-muted">目的地</div>
-                                                <div class="col-md-9"><?= htmlspecialchars($b['destination']) ?></div>
-                                            </div>
-                                            <div class="row mb-2">
-                                                <div class="col-md-3 text-muted">駕駛人</div>
-                                                <div class="col-md-9"><?= htmlspecialchars($b['driver_name']) ?> (<?= htmlspecialchars($b['driver_phone']) ?>)</div>
-                                            </div>
-                                            <div class="row mb-2">
-                                                <div class="col-md-3 text-muted">身分證字號</div>
-                                                <div class="col-md-9"><?= htmlspecialchars($b['driver_id_number']) ?></div>
-                                            </div>
-                                        <?php endif; ?>
+                                </td>
+                            </tr>
 
-                                        <?php if ($b['resource_type'] == 'venue' && !empty($b['equipment_reqs'])): ?>
-                                            <div class="section-label">場地設備需求</div>
-                                            <p><?= htmlspecialchars($b['equipment_reqs']) ?></p>
-                                        <?php endif; ?>
+                            <div class="modal fade" id="modal-<?= $b['id'] ?>" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog modal-lg modal-dialog-scrollable">
+                                    <div class="modal-content">
+                                        <div class="modal-header bg-light">
+                                            <h5 class="modal-title fw-bold text-primary">申請單明細 #<?= $b['id'] ?></h5>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                        </div>
+                                        <div class="modal-body">
+                                            <div class="row mb-2"><div class="col-md-3 text-muted">使用事由</div><div class="col-md-9"><?= nl2br(htmlspecialchars($b['purpose'])) ?></div></div>
+                                            <div class="row mb-2"><div class="col-md-3 text-muted">聯絡電話</div><div class="col-md-9"><?= htmlspecialchars($b['phone']) ?></div></div>
+                                            
+                                            <?php if ($b['resource_type'] == 'vehicle'): ?>
+                                                <div class="section-label mt-4">車輛專用資訊</div>
+                                                <div class="row mb-1"><div class="col-md-3 text-muted">目的地</div><div class="col-md-9"><?= htmlspecialchars($b['destination']) ?></div></div>
+                                                <div class="row mb-1"><div class="col-md-3 text-muted">駕駛人</div><div class="col-md-9"><?= htmlspecialchars($b['driver_name']) ?> (<?= htmlspecialchars($b['driver_phone']) ?>)</div></div>
+                                                <div class="row mb-1"><div class="col-md-3 text-muted">身分證字號</div><div class="col-md-9"><?= htmlspecialchars($b['driver_id_number']) ?></div></div>
+                                            <?php endif; ?>
 
-                                        <div class="row mt-4">
-                                            <div class="col-md-6 border-end">
-                                                <div class="section-label text-center mt-0">第一階段：申請人存證</div>
-                                                <div class="text-center mb-3">
-                                                    <small class="text-muted d-block mb-1">影像核實</small>
-                                                    <img src="<?= $b['applicant_selfie_path'] ?>" class="img-preview" alt="申請人影像">
+                                            <div class="row mt-4">
+                                                <div class="col-md-6 border-end text-center">
+                                                    <div class="section-label text-center mt-0">申請人存證</div>
+                                                    <?php if($b['applicant_selfie_path']): ?><img src="<?= $b['applicant_selfie_path'] ?>" class="img-preview mb-2"><?php endif; ?>
+                                                    <?php if($b['applicant_signature_path']): ?><img src="<?= $b['applicant_signature_path'] ?>" class="img-preview bg-light"><?php endif; ?>
                                                 </div>
-                                                <div class="text-center">
-                                                    <small class="text-muted d-block mb-1">電子簽章</small>
-                                                    <img src="<?= $b['applicant_signature_path'] ?>" class="img-preview bg-light" alt="申請人簽章">
+                                                <div class="col-md-6 text-center">
+                                                    <div class="section-label text-center mt-0">負責人存證</div>
+                                                    <?php if ($b['status'] == 'awaiting_signature'): ?>
+                                                        <div class="text-muted mt-5">尚未完成簽核</div>
+                                                    <?php else: ?>
+                                                        <?php if($b['responsible_selfie_path']): ?><img src="<?= $b['responsible_selfie_path'] ?>" class="img-preview mb-2"><?php endif; ?>
+                                                        <?php if($b['responsible_signature_path']): ?><img src="<?= $b['responsible_signature_path'] ?>" class="img-preview bg-light"><?php endif; ?>
+                                                    <?php endif; ?>
                                                 </div>
                                             </div>
-                                            <div class="col-md-6">
-                                                <div class="section-label text-center mt-0">第二階段：負責人存證</div>
-                                                <?php if ($b['status'] == 'awaiting_signature'): ?>
-                                                    <div class="text-center text-muted mt-5">尚未完成簽核程序</div>
-                                                <?php else: ?>
-                                                    <p class="text-center mb-2"><span class="text-muted">核准人：</span> <?= htmlspecialchars($b['responsible_name']) ?></p>
-                                                    <div class="text-center mb-3">
-                                                        <small class="text-muted d-block mb-1">影像核實</small>
-                                                        <img src="<?= $b['responsible_selfie_path'] ?>" class="img-preview" alt="負責人影像">
-                                                    </div>
-                                                    <div class="text-center">
-                                                        <small class="text-muted d-block mb-1">電子簽章</small>
-                                                        <img src="<?= $b['responsible_signature_path'] ?>" class="img-preview bg-light" alt="負責人簽章">
-                                                    </div>
-                                                <?php endif; ?>
-                                            </div>
                                         </div>
-                                    </div>
-                                    <div class="modal-footer bg-light">
-                                        <?php if ($b['status'] == 'pending'): ?>
-                                            <form action="admin_action.php" method="POST" class="d-flex w-100 justify-content-between m-0">
-                                                <input type="hidden" name="booking_id" value="<?= $b['id'] ?>">
-                                                <button type="submit" name="action" value="reject" class="btn btn-outline-danger px-4" onclick="return confirm('確定要退回此申請單嗎？');">退回申請</button>
-                                                <button type="submit" name="action" value="approve" class="btn btn-success px-4" onclick="return confirm('確定要核准此申請單嗎？核准後將正式生效。');">核准申請</button>
-                                            </form>
-                                        <?php else: ?>
-                                            <div class="d-flex w-100 justify-content-between m-0">
-                                                <?php if ($b['status'] == 'approved'): ?>
-                                                    <a href="print_form.php?id=<?= $b['id'] ?>" target="_blank" class="btn btn-primary px-4">列印實體申請單</a>
-                                                <?php else: ?>
-                                                    <div></div> <?php endif; ?>
-                                                <button type="button" class="btn btn-secondary px-4" data-bs-dismiss="modal">關閉視窗</button>
-                                            </div>
-                                        <?php endif; ?>
+                                        <div class="modal-footer bg-light">
+                                            <?php if ($b['status'] == 'pending'): ?>
+                                                <form action="admin_action.php" method="POST" class="d-flex w-100 justify-content-between m-0">
+                                                    <input type="hidden" name="booking_id" value="<?= $b['id'] ?>">
+                                                    <button type="submit" name="action" value="reject" class="btn btn-outline-danger px-4" onclick="return confirm('確定退回？');">退回申請</button>
+                                                    <button type="submit" name="action" value="approve" class="btn btn-success px-4" onclick="return confirm('確定核准？');">核准申請</button>
+                                                </form>
+                                            <?php else: ?>
+                                                <div class="d-flex w-100 justify-content-between m-0">
+                                                    <?php if ($b['status'] == 'approved'): ?>
+                                                        <a href="print_form.php?id=<?= $b['id'] ?>" target="_blank" class="btn btn-primary px-4">列印實體申請單</a>
+                                                    <?php else: ?><div></div><?php endif; ?>
+                                                    <button type="button" class="btn btn-secondary px-4" data-bs-dismiss="modal">關閉</button>
+                                                </div>
+                                            <?php endif; ?>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
+
+                            <div class="modal fade" id="editModal-<?= $b['id'] ?>" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog modal-lg">
+                                    <div class="modal-content">
+                                        <form action="admin_action.php" method="POST">
+                                            <input type="hidden" name="action" value="edit">
+                                            <input type="hidden" name="booking_id" value="<?= $b['id'] ?>">
+                                            <div class="modal-header bg-secondary text-white">
+                                                <h5 class="modal-title fw-bold">編輯申請單 #<?= $b['id'] ?></h5>
+                                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                                            </div>
+                                            <div class="modal-body bg-white">
+                                                <div class="row g-3">
+                                                    <div class="col-md-6">
+                                                        <label class="form-label fw-bold">狀態</label>
+                                                        <select class="form-select" name="status">
+                                                            <option value="approved" <?= $b['status']=='approved'?'selected':'' ?>>已核准 (顯示於行事曆)</option>
+                                                            <option value="pending" <?= $b['status']=='pending'?'selected':'' ?>>待審核</option>
+                                                            <option value="awaiting_signature" <?= $b['status']=='awaiting_signature'?'selected':'' ?>>待負責人簽名</option>
+                                                            <option value="rejected" <?= $b['status']=='rejected'?'selected':'' ?>>已退回</option>
+                                                        </select>
+                                                    </div>
+                                                    <div class="col-md-6">
+                                                        <label class="form-label fw-bold">借用項目</label>
+                                                        <select class="form-select" name="resource_id" required>
+                                                            <?php foreach($all_resources as $res): ?>
+                                                                <option value="<?= $res['id'] ?>" <?= $res['id']==$b['resource_id']?'selected':'' ?>><?= htmlspecialchars($res['name']) ?></option>
+                                                            <?php endforeach; ?>
+                                                        </select>
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label fw-bold">申請人姓名</label>
+                                                        <input type="text" class="form-control" name="applicant_name" value="<?= htmlspecialchars($b['applicant_name']) ?>" required>
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label fw-bold">聯絡電話</label>
+                                                        <input type="text" class="form-control" name="phone" value="<?= htmlspecialchars($b['phone']) ?>">
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label fw-bold">大區/小區</label>
+                                                        <input type="text" class="form-control" name="district" value="<?= htmlspecialchars($b['district']) ?>">
+                                                    </div>
+                                                    <div class="col-md-6">
+                                                        <label class="form-label fw-bold">起：</label>
+                                                        <input type="datetime-local" class="form-control" name="start_time" value="<?= str_replace(' ', 'T', $b['start_time']) ?>" required>
+                                                    </div>
+                                                    <div class="col-md-6">
+                                                        <label class="form-label fw-bold">迄：</label>
+                                                        <input type="datetime-local" class="form-control" name="end_time" value="<?= str_replace(' ', 'T', $b['end_time']) ?>" required>
+                                                    </div>
+                                                    <div class="col-12">
+                                                        <label class="form-label fw-bold">使用事由</label>
+                                                        <input type="text" class="form-control" name="purpose" value="<?= htmlspecialchars($b['purpose']) ?>">
+                                                    </div>
+                                                    
+                                                    <div class="col-12 mt-4"><div class="section-label mt-0">進階選填欄位</div></div>
+                                                    <div class="col-md-6"><label class="form-label text-muted">目的地 (車輛)</label><input type="text" class="form-control" name="destination" value="<?= htmlspecialchars($b['destination']) ?>"></div>
+                                                    <div class="col-md-6"><label class="form-label text-muted">駕駛人 (車輛)</label><input type="text" class="form-control" name="driver_name" value="<?= htmlspecialchars($b['driver_name']) ?>"></div>
+                                                    <div class="col-md-6"><label class="form-label text-muted">設備需求 (場地)</label><input type="text" class="form-control" name="equipment_reqs" value="<?= htmlspecialchars($b['equipment_reqs']) ?>"></div>
+                                                    <div class="col-md-6"><label class="form-label text-muted">人數 (場地)</label><input type="text" class="form-control" name="attendee_count" value="<?= htmlspecialchars($b['attendee_count']) ?>"></div>
+                                                </div>
+                                            </div>
+                                            <div class="modal-footer bg-light">
+                                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                                                <button type="submit" class="btn btn-primary">儲存變更</button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="addBookingModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form action="admin_action.php" method="POST">
+                <input type="hidden" name="action" value="add">
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title fw-bold">＋ 手動新增預約單</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body bg-white">
+                    <div class="alert alert-warning py-2 mb-4" style="font-size: 0.9rem;">
+                        <strong>注意：</strong>管理員手動建單將略過「自拍與簽名」流程，且送出後狀態將直接設為「已核准」，立刻生效於前台行事曆。
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-8">
+                            <label class="form-label fw-bold">借用項目 <span class="text-danger">*</span></label>
+                            <select class="form-select" name="resource_id" required>
+                                <option value="" disabled selected>請選擇...</option>
+                                <?php foreach($all_resources as $res): ?>
+                                    <option value="<?= $res['id'] ?>"><?= htmlspecialchars($res['name']) ?> (<?= $res['type']=='venue'?'場地':'車輛' ?>)</option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
-                    <?php endforeach; ?>
-                <?php endif; ?>
-            </tbody>
-        </table>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">借用性質</label>
+                            <select class="form-select" name="usage_type">
+                                <option value="official">教會公務</option>
+                                <option value="personal">個人借用</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">申請人姓名 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" name="applicant_name" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">聯絡電話</label>
+                            <input type="text" class="form-control" name="phone">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">大區/小區</label>
+                            <input type="text" class="form-control" name="district">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">開始時間 <span class="text-danger">*</span></label>
+                            <input type="datetime-local" class="form-control" name="start_time" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">結束時間 <span class="text-danger">*</span></label>
+                            <input type="datetime-local" class="form-control" name="end_time" required>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-bold">使用事由</label>
+                            <input type="text" class="form-control" name="purpose" placeholder="例如：大區集中主日">
+                        </div>
+                        
+                        <div class="col-12 mt-4"><div class="section-label mt-0">進階選填欄位 (視需求填寫)</div></div>
+                        <div class="col-md-6"><label class="form-label text-muted">目的地 (車輛專用)</label><input type="text" class="form-control" name="destination"></div>
+                        <div class="col-md-6"><label class="form-label text-muted">駕駛人 (車輛專用)</label><input type="text" class="form-control" name="driver_name"></div>
+                        <div class="col-md-6"><label class="form-label text-muted">設備需求 (場地專用)</label><input type="text" class="form-control" name="equipment_reqs"></div>
+                        <div class="col-md-6"><label class="form-label text-muted">預計人數 (場地專用)</label><input type="number" class="form-control" name="attendee_count"></div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-success">確認建單並核准</button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 
