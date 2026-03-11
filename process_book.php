@@ -129,23 +129,110 @@ try {
     $uri = rtrim(dirname($_SERVER['PHP_SELF']), '/\\');
     $sign_link = "{$protocol}://{$host}{$uri}/sign_responsible.php?token={$approval_token}";
 
-    echo "<div style='max-width: 600px; margin: 50px auto; font-family: \"Helvetica Neue\", Helvetica, Arial, sans-serif; padding: 30px; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); background: #fff;'>
-            <h2 style='color: #0056b3; border-bottom: 2px solid #dee2e6; padding-bottom: 15px;'>申請單已建立</h2>
-            <p style='color: #333; font-size: 1.1rem; line-height: 1.6;'>您的申請尚未完成。請將以下連結傳送給您的【大區負責】或【專項聯絡人】進行線上簽核：</p>
+?>
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>申請送出成功 - 台中市召會</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { 
+            background-color: #f4f6f9; 
+            font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif; 
+            color: #333333;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+        .success-card { 
+            background: #ffffff; 
+            padding: 40px 30px; 
+            border-radius: 8px; 
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1); 
+            border: 1px solid #e0e0e0; 
+            width: 100%;
+            max-width: 500px;
+            text-align: center;
+        }
+        .success-title { 
+            color: #198754; 
+            font-weight: bold; 
+            font-size: 1.5rem;
+            margin-bottom: 20px;
+        }
+        .instruction-text {
+            color: #555555;
+            font-size: 0.95rem;
+            margin-bottom: 30px;
+            line-height: 1.6;
+            text-align: left;
+        }
+        .link-input-group {
+            margin-bottom: 30px;
+        }
+        #approvalLink {
+            background-color: #f8f9fa;
+            color: #495057;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="success-card">
+        <h2 class="success-title">第一階段申請已完成</h2>
+        
+        <div class="instruction-text">
+            您的預約資料已成功寫入系統。為確保行政流程完備，請務必點擊下方按鈕複製「專屬簽核連結」，並傳送給您的 <strong>大區負責弟兄 / 專項聯絡人</strong>。<br><br>
+            <span class="text-danger">注意：負責人完成電子簽章前，此申請單將不會進入總執事室的審核排程。</span>
+        </div>
+
+        <div class="input-group link-input-group">
+            <input type="text" id="approvalLink" class="form-control" value="<?= htmlspecialchars($sign_link) ?>" readonly>
+            <button class="btn btn-primary" type="button" onclick="copyLink()">複製連結</button>
+        </div>
+
+        <div class="d-grid">
+            <a href="index.php" class="btn btn-outline-secondary">返回行事曆首頁</a>
+        </div>
+    </div>
+
+    <script>
+        function copyLink() {
+            var copyText = document.getElementById("approvalLink");
             
-            <div style='background: #f8f9fa; padding: 15px; border: 1px solid #ced4da; border-radius: 4px; margin: 20px 0; word-break: break-all;'>
-                <a href='{$sign_link}' target='_blank' style='color: #0056b3; font-weight: bold;'>{$sign_link}</a>
-            </div>
-            
-            <p style='color: #6c757d; font-size: 0.9rem;'>負責人完成簽核後，系統將自動提交至管理員進行最終審核。</p>
-            
-            <div style='margin-top: 30px; text-align: center;'>
-                <a href='index.php' style='padding: 10px 20px; background: #6c757d; color: #fff; text-decoration: none; border-radius: 4px;'>返回排程檢視</a>
-            </div>
-         </div>";
+            // 選擇文字欄位
+            copyText.select();
+            copyText.setSelectionRange(0, 99999); /* 支援手機版的選取範圍 */
+
+            // 執行複製動作 (使用較新的 Clipboard API)
+            navigator.clipboard.writeText(copyText.value).then(function() {
+                // 複製成功的視覺提示，將按鈕文字暫時改為「已複製」
+                var btn = document.querySelector('.btn-primary');
+                var originalText = btn.innerText;
+                btn.innerText = '已複製';
+                btn.classList.replace('btn-primary', 'btn-success');
+                
+                setTimeout(function() {
+                    btn.innerText = originalText;
+                    btn.classList.replace('btn-success', 'btn-primary');
+                }, 2000);
+            }).catch(function(err) {
+                alert("複製失敗，請手動選取文字進行複製。");
+            });
+        }
+    </script>
+</body>
+</html>
+<?php
 
 } catch (PDOException $e) {
-    // 【修改重點】這裡會把資料庫拒絕的原因直接印在螢幕上，方便我們抓錯
+    // 這裡會把資料庫拒絕的原因直接印在螢幕上，方便抓錯
     die("<div style='color:red; padding: 20px;'><h3>資料庫寫入失敗：</h3><p>" . $e->getMessage() . "</p></div>");
 }
 ?>
