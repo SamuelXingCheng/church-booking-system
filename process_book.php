@@ -1,9 +1,18 @@
 <?php
 // process_book.php
+session_start(); // 【新增】必須啟動 Session 才能暫存資料
 require_once 'includes/db.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     die("系統錯誤：不允許的請求方式。");
+}
+
+// 【新增】錯誤攔截與資料保留機制
+function returnWithError($message) {
+    $_SESSION['booking_error'] = $message;
+    $_SESSION['form_data'] = $_POST; // 將剛剛填寫的表單內容全部存起來
+    header("Location: book.php");
+    exit;
 }
 
 // 1. 接收資料
@@ -14,7 +23,7 @@ $district = trim($_POST['district'] ?? '');
 $start_time_raw = $_POST['start_time'] ?? '';
 $end_time_raw = $_POST['end_time'] ?? '';
 $purpose = trim($_POST['purpose'] ?? '');
-$usage_type = trim($_POST['usage_type'] ?? 'official'); // 接收借用性質
+$usage_type = trim($_POST['usage_type'] ?? 'official');
 
 // 車輛資料
 $destination = trim($_POST['destination'] ?? '');
@@ -38,11 +47,12 @@ $signature_data = $_POST['signature_data'] ?? '';
 $start_time = str_replace('T', ' ', $start_time_raw) . ':00';
 $end_time = str_replace('T', ' ', $end_time_raw) . ':00';
 
+// 【修改】將 die 改為 returnWithError
 if (!$resource_id || !$start_time || !$end_time || empty($selfie_data) || empty($signature_data)) {
-    die("系統錯誤：資料不完整，請回上一頁重新填寫。");
+    returnWithError("資料不完整，請確認所有必填欄位、自拍影像與簽名皆已完成。");
 }
 if (strtotime($end_time) <= strtotime($start_time)) {
-    die("系統錯誤：結束時間必須晚於開始時間，請回上一頁修改。");
+    returnWithError("結束時間必須晚於開始時間，請重新選擇。");
 }
 
 try {
@@ -61,12 +71,8 @@ try {
     ]);
     
     if ($stmt->fetchColumn() > 0) {
-        die("<div style='text-align:center; margin-top:50px; font-family:\"Helvetica Neue\", Helvetica, Arial, sans-serif;'>
-                <h2 style='color:#dc3545;'>預約失敗：時段衝突</h2>
-                <p>您選擇的時段已被預約或正在簽核流程中，請選擇其他空檔。</p>
-                <br>
-                <a href='book.php' style='padding:10px 20px; background:#0056b3; color:#fff; text-decoration:none; border-radius:4px;'>重新預約</a>
-             </div>");
+        // 【修改】將 die 改為 returnWithError，保留資料退回
+        returnWithError("時段衝突：您選擇的時段已被預約或正在簽核流程中，請選擇其他空檔。");
     }
 
     // 3. 影像存檔
@@ -138,48 +144,12 @@ try {
     <title>申請送出成功 - 台中市召會</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
-        body { 
-            background-color: #f4f6f9; 
-            font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif; 
-            color: #333333;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            margin: 0;
-            padding: 20px;
-        }
-        .success-card { 
-            background: #ffffff; 
-            padding: 40px 30px; 
-            border-radius: 8px; 
-            box-shadow: 0 4px 12px rgba(0,0,0,0.1); 
-            border: 1px solid #e0e0e0; 
-            width: 100%;
-            max-width: 500px;
-            text-align: center;
-        }
-        .success-title { 
-            color: #198754; 
-            font-weight: bold; 
-            font-size: 1.5rem;
-            margin-bottom: 20px;
-        }
-        .instruction-text {
-            color: #555555;
-            font-size: 0.95rem;
-            margin-bottom: 30px;
-            line-height: 1.6;
-            text-align: left;
-        }
-        .link-input-group {
-            margin-bottom: 30px;
-        }
-        #approvalLink {
-            background-color: #f8f9fa;
-            color: #495057;
-            font-size: 0.9rem;
-        }
+        body { background-color: #f4f6f9; font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif; color: #333333; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; }
+        .success-card { background: #ffffff; padding: 40px 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); border: 1px solid #e0e0e0; width: 100%; max-width: 500px; text-align: center; }
+        .success-title { color: #198754; font-weight: bold; font-size: 1.5rem; margin-bottom: 20px; }
+        .instruction-text { color: #555555; font-size: 0.95rem; margin-bottom: 30px; line-height: 1.6; text-align: left; }
+        .link-input-group { margin-bottom: 30px; }
+        #approvalLink { background-color: #f8f9fa; color: #495057; font-size: 0.9rem; }
     </style>
 </head>
 <body>
@@ -205,26 +175,28 @@ try {
     <script>
         function copyLink() {
             var copyText = document.getElementById("approvalLink");
-            
-            // 選擇文字欄位
             copyText.select();
-            copyText.setSelectionRange(0, 99999); /* 支援手機版的選取範圍 */
-
-            // 執行複製動作 (使用較新的 Clipboard API)
-            navigator.clipboard.writeText(copyText.value).then(function() {
-                // 複製成功的視覺提示，將按鈕文字暫時改為「已複製」
+            copyText.setSelectionRange(0, 99999);
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(copyText.value).then(successFeedback);
+            } else {
+                try {
+                    document.execCommand('copy');
+                    successFeedback();
+                } catch (err) {
+                    alert("複製失敗，請手動選取文字進行複製。");
+                }
+            }
+            function successFeedback() {
                 var btn = document.querySelector('.btn-primary');
                 var originalText = btn.innerText;
                 btn.innerText = '已複製';
                 btn.classList.replace('btn-primary', 'btn-success');
-                
                 setTimeout(function() {
                     btn.innerText = originalText;
                     btn.classList.replace('btn-success', 'btn-primary');
                 }, 2000);
-            }).catch(function(err) {
-                alert("複製失敗，請手動選取文字進行複製。");
-            });
+            }
         }
     </script>
 </body>
@@ -232,7 +204,6 @@ try {
 <?php
 
 } catch (PDOException $e) {
-    // 這裡會把資料庫拒絕的原因直接印在螢幕上，方便抓錯
-    die("<div style='color:red; padding: 20px;'><h3>資料庫寫入失敗：</h3><p>" . $e->getMessage() . "</p></div>");
+    returnWithError("資料庫寫入失敗：" . $e->getMessage());
 }
 ?>

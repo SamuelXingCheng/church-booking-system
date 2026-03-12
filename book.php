@@ -11,29 +11,45 @@ try {
 }
 
 // ==========================================
-// 處理一鍵帶入 (Clone) 與預設會員資料
+// 處理驗證失敗退回的資料 或 一鍵帶入 (Clone) 的資料
 // ==========================================
+$form_data = $_SESSION['form_data'] ?? [];
+$error_msg = $_SESSION['booking_error'] ?? '';
+// 讀取完畢後立刻清除，避免下次進來還殘留
+unset($_SESSION['form_data'], $_SESSION['booking_error']);
+
 $clone = [];
-if (isset($_GET['clone_id']) && isset($_SESSION['user_phone'])) {
-    // 安全檢查：只能複製自己申請過的單
+if (empty($form_data) && isset($_GET['clone_id']) && isset($_SESSION['user_phone'])) {
     $stmt = $pdo->prepare("SELECT * FROM bookings WHERE id = ? AND phone = ?");
     $stmt->execute([$_GET['clone_id'], $_SESSION['user_phone']]);
     $clone = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 }
 
-// 設定各欄位的預設值 (若有 clone 資料則優先使用舊單內容，否則使用 session 裡的會員基本資料)
-$def_name     = $clone['applicant_name'] ?? $_SESSION['user_name'] ?? '';
-$def_phone    = $clone['phone'] ?? $_SESSION['user_phone'] ?? '';
-$def_district = $clone['district'] ?? $_SESSION['user_district'] ?? '';
-$def_purpose  = $clone['purpose'] ?? '';
-$def_dest     = $clone['destination'] ?? '';
-$def_driver   = $clone['driver_name'] ?? '';
-$def_driver_id = $clone['driver_id_number'] ?? '';
-$def_driver_phone = $clone['driver_phone'] ?? '';
-$def_attendee = $clone['attendee_count'] ?? '';
-$def_res_id   = $clone['resource_id'] ?? '';
-$def_usage    = $clone['usage_type'] ?? 'official';
-$def_equipment_personnel = $clone['equipment_reqs'] ?? ''; 
+// 優先級：驗證失敗退回的資料 > Clone 舊單 > Session 會員資料 > 空值
+$def_name     = $form_data['applicant_name'] ?? $clone['applicant_name'] ?? $_SESSION['user_name'] ?? '';
+$def_phone    = $form_data['phone'] ?? $clone['phone'] ?? $_SESSION['user_phone'] ?? '';
+$def_district = $form_data['district'] ?? $clone['district'] ?? $_SESSION['user_district'] ?? '';
+$def_purpose  = $form_data['purpose'] ?? $clone['purpose'] ?? '';
+$def_dest     = $form_data['destination'] ?? $clone['destination'] ?? '';
+$def_driver   = $form_data['driver_name'] ?? $clone['driver_name'] ?? '';
+$def_driver_id = $form_data['driver_id_number'] ?? $clone['driver_id_number'] ?? '';
+$def_driver_phone = $form_data['driver_phone'] ?? $clone['driver_phone'] ?? '';
+$def_attendee = $form_data['attendee_count'] ?? $clone['attendee_count'] ?? '';
+$def_res_id   = $form_data['resource_id'] ?? $clone['resource_id'] ?? '';
+$def_usage    = $form_data['usage_type'] ?? $clone['usage_type'] ?? 'official';
+$def_equipment_personnel = $form_data['equipment_personnel'] ?? ''; 
+$def_start_time = $form_data['start_time'] ?? '';
+$def_end_time   = $form_data['end_time'] ?? '';
+
+// 處理設備複選框
+$def_equipment = $form_data['equipment'] ?? [];
+if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
+    if (strpos($clone['equipment_reqs'], '麥克風') !== false) $def_equipment[] = '麥克風';
+    if (strpos($clone['equipment_reqs'], '投影設備') !== false) $def_equipment[] = '投影設備';
+    if (strpos($clone['equipment_reqs'], '錄音/錄影') !== false) $def_equipment[] = '錄音/錄影';
+    if (strpos($clone['equipment_reqs'], '福音背心') !== false) $def_equipment[] = '福音背心';
+    if (strpos($clone['equipment_reqs'], '餅杯用具') !== false) $def_equipment[] = '餅杯用具';
+}
 ?>
 <!DOCTYPE html>
 <html lang="zh-TW">
@@ -76,8 +92,13 @@ $def_equipment_personnel = $clone['equipment_reqs'] ?? '';
             </div>
         </div>
 
-        <?php if(!empty($clone)): ?>
-            <div class="alert alert-success py-2 fw-bold">系統已自動帶入您先前的借用資料，請重新選擇「開始/結束時間」並完成拍照簽名即可。</div>
+        <?php if($error_msg): ?>
+            <div class="alert alert-danger py-3 mb-4 text-center border-danger">
+                <h5 class="fw-bold mb-2">預約失敗：<?= htmlspecialchars($error_msg) ?></h5>
+                <small class="text-dark">系統已保留您剛才填寫的文字資料。請修改錯誤欄位後，<strong>重新進行「影像擷取」與「電子簽名」</strong>即可再次送出。</small>
+            </div>
+        <?php elseif(!empty($clone)): ?>
+            <div class="alert alert-success py-2 fw-bold mb-4">系統已自動帶入您先前的借用資料，請重新選擇「開始/結束時間」並完成拍照簽名即可。</div>
         <?php endif; ?>
 
         <form id="bookingForm" action="process_book.php" method="POST">
@@ -112,11 +133,11 @@ $def_equipment_personnel = $clone['equipment_reqs'] ?? '';
 
                 <div class="col-md-6">
                     <label class="form-label">開始時間 <span class="text-danger">*</span></label>
-                    <input type="datetime-local" class="form-control" name="start_time" required>
+                    <input type="datetime-local" class="form-control" name="start_time" value="<?= htmlspecialchars($def_start_time) ?>" required>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label">結束時間 <span class="text-danger">*</span></label>
-                    <input type="datetime-local" class="form-control" name="end_time" required>
+                    <input type="datetime-local" class="form-control" name="end_time" value="<?= htmlspecialchars($def_end_time) ?>" required>
                 </div>
                 <div class="col-12">
                     <label class="form-label">使用事由 / 活動名稱 <span class="text-danger">*</span></label>
@@ -164,23 +185,23 @@ $def_equipment_personnel = $clone['equipment_reqs'] ?? '';
                         <label class="form-label">使用設備需求 (可複選)</label>
                         <div class="d-flex flex-wrap gap-3 mt-1">
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="equipment[]" value="麥克風" id="eq1">
+                                <input class="form-check-input" type="checkbox" name="equipment[]" value="麥克風" id="eq1" <?= in_array('麥克風', $def_equipment) ? 'checked' : '' ?>>
                                 <label class="form-check-label" for="eq1">麥克風 (有線/無線)</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="equipment[]" value="投影設備" id="eq2">
+                                <input class="form-check-input" type="checkbox" name="equipment[]" value="投影設備" id="eq2" <?= in_array('投影設備', $def_equipment) ? 'checked' : '' ?>>
                                 <label class="form-check-label" for="eq2">投影設備及銀幕</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="equipment[]" value="錄音/錄影" id="eq3">
+                                <input class="form-check-input" type="checkbox" name="equipment[]" value="錄音/錄影" id="eq3" <?= in_array('錄音/錄影', $def_equipment) ? 'checked' : '' ?>>
                                 <label class="form-check-label" for="eq3">錄音 / 錄影</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="equipment[]" value="福音背心" id="eq4">
+                                <input class="form-check-input" type="checkbox" name="equipment[]" value="福音背心" id="eq4" <?= in_array('福音背心', $def_equipment) ? 'checked' : '' ?>>
                                 <label class="form-check-label" for="eq4">福音背心</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="equipment[]" value="餅杯用具" id="eq5">
+                                <input class="form-check-input" type="checkbox" name="equipment[]" value="餅杯用具" id="eq5" <?= in_array('餅杯用具', $def_equipment) ? 'checked' : '' ?>>
                                 <label class="form-check-label" for="eq5">餅杯用具</label>
                             </div>
                         </div>
@@ -281,7 +302,6 @@ document.addEventListener('DOMContentLoaded', function() {
     let hasAgreedVehicle = false;
     let hasAgreedVenue = false;
 
-    // 定義完整車輛規範文字 (加入 <strong> 標籤設定粗體)
     const vehicleRules = `<strong>【台中市召會 公務車使用規範】</strong>
 
 <strong>一、 申請規定與駕駛資格</strong>
@@ -299,7 +319,6 @@ document.addEventListener('DOMContentLoaded', function() {
 2. 事故與違規責任：請依規定駕駛，若有車損、違規或超速罰款及一切災損，由<strong>申請人及駕駛人擔負全部責任</strong>。
 3. 交通事故通報順序：(1)報警處理 (2)通報總執事室總務 (3)勿私下和解。`;
 
-    // 定義完整場地規範文字 (加入 <strong> 標籤設定粗體)
     const venueRules = `<strong>【台中市召會 場地借用規範】</strong>
 
 <strong>一、 借用資格與申請時程</strong>
@@ -329,7 +348,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const selectedOption = resourceSelect.options[resourceSelect.selectedIndex];
         const resourceType = selectedOption.getAttribute('data-type');
         
-        // 動態判定要顯示哪一份規範
         if (resourceType === 'vehicle' && !hasAgreedVehicle) {
             currentRuleTitle = '公務車使用規範';
             currentRuleText = vehicleRules;
@@ -346,7 +364,6 @@ document.addEventListener('DOMContentLoaded', function() {
             hasAgreedVenue = true; 
         }
 
-        // 處理表單欄位的切換 (只顯示對應的欄位)
         vehicleSection.style.display = 'none';
         venueSection.style.display = 'none';
         vehicleInputs.forEach(input => input.removeAttribute('required'));
@@ -364,14 +381,13 @@ document.addEventListener('DOMContentLoaded', function() {
         usageTypeSelect.addEventListener('change', updateFormDisplay);
     }
 
-    // 【新增】頁面載入時，如果已有預設選項 (一鍵帶入)，自動展開對應區塊
+    // 若有預設值，自動展開區塊並關閉同意視窗干擾
     if (resourceSelect.value) {
         hasAgreedVehicle = true;
         hasAgreedVenue = true;
         updateFormDisplay();
     }
 
-    // 處理下載規範按鈕邏輯
     downloadRulesBtn.addEventListener('click', function() {
         const plainText = currentRuleText.replace(/<[^>]*>?/gm, '');
         const blob = new Blob([plainText], { type: 'text/plain;charset=utf-8' });
@@ -384,7 +400,6 @@ document.addEventListener('DOMContentLoaded', function() {
         URL.revokeObjectURL(link.href);
     });
 
-    // === 以下為影像擷取與電子簽核邏輯 ===
     const video = document.getElementById('camera-stream');
     const photoPreview = document.getElementById('photo-preview');
     const snapBtn = document.getElementById('snap-btn');
