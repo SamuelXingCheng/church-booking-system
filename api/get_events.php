@@ -12,11 +12,14 @@ $end = isset($_GET['end']) ? $_GET['end'] : '';
 
 try {
     // 撰寫 SQL：多撈取 applicant_name 與 district 以供畫面顯示
+    // 【修改重點】加入 AND b.status NOT IN ('rejected', 'cancelled') 排除無效訂單
     $sql = "SELECT b.id, b.start_time, b.end_time, b.purpose, b.status, b.applicant_name, b.district, 
                    r.name AS resource_name, r.type AS resource_type
             FROM bookings b
             JOIN resources r ON b.resource_id = r.id
-            WHERE b.start_time >= :start AND b.end_time <= :end";
+            WHERE b.start_time >= :start 
+              AND b.end_time <= :end
+              AND b.status NOT IN ('rejected', 'cancelled')";
             
     $stmt = $pdo->prepare($sql);
     $stmt->bindParam(':start', $start);

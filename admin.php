@@ -9,13 +9,55 @@ if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== tru
 
 require_once 'includes/db.php';
 
+// ==========================================
+// 1. 接收與處理篩選條件 (GET 參數)
+// ==========================================
+$filter_start_date = $_GET['start_date'] ?? '';
+$filter_end_date   = $_GET['end_date'] ?? '';
+$filter_type       = $_GET['resource_type'] ?? '';
+$filter_status     = $_GET['status'] ?? '';
+
 try {
-    // 撈取所有預約紀錄
+    // 建立基礎 SQL 語法
     $sql = "SELECT b.*, r.name AS resource_name, r.type AS resource_type 
             FROM bookings b
             JOIN resources r ON b.resource_id = r.id
-            ORDER BY b.id DESC";
-    $stmt = $pdo->query($sql);
+            WHERE 1=1";
+            
+    $params = [];
+
+    // 動態疊加篩選條件
+    if (!empty($filter_start_date)) {
+        $sql .= " AND b.start_time >= :start_date";
+        $params[':start_date'] = $filter_start_date . ' 00:00:00';
+    }
+    
+    if (!empty($filter_end_date)) {
+        $sql .= " AND b.start_time <= :end_date";
+        $params[':end_date'] = $filter_end_date . ' 23:59:59';
+    }
+    
+    if ($filter_type === 'venue' || $filter_type === 'vehicle') {
+        $sql .= " AND r.type = :res_type";
+        $params[':res_type'] = $filter_type;
+    }
+    
+    if (!empty($filter_status)) {
+        $sql .= " AND b.status = :status";
+        $params[':status'] = $filter_status;
+    }
+
+    // 預設排序：待處理的在最前面，再來是時間由近到遠，最後依編號
+    $sql .= " ORDER BY 
+              CASE 
+                WHEN b.status = 'awaiting_signature' THEN 1
+                WHEN b.status = 'pending' THEN 2
+                ELSE 3 
+              END,
+              b.start_time DESC, b.id DESC";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
     $bookings = $stmt->fetchAll();
 
     // 同時撈取所有資源清單 (供編輯/新增表單的下拉選單使用)
@@ -28,9 +70,10 @@ try {
 
 $status_map = [
     'awaiting_signature' => ['text' => '待負責人簽名', 'class' => 'bg-secondary'],
-    'pending' => ['text' => '待審核', 'class' => 'bg-warning text-dark'],
-    'approved' => ['text' => '已核准', 'class' => 'bg-success'],
-    'rejected' => ['text' => '已退回', 'class' => 'bg-danger']
+    'pending'          => ['text' => '待審核', 'class' => 'bg-warning text-dark'],
+    'approved'         => ['text' => '已核准', 'class' => 'bg-success'],
+    'rejected'         => ['text' => '已退回', 'class' => 'bg-danger'],
+    'cancelled'        => ['text' => '已取消', 'class' => 'bg-dark']
 ];
 ?>
 <!DOCTYPE html>
@@ -44,12 +87,13 @@ $status_map = [
     <style>
         body { background-color: #f4f6f9; color: #333333; font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif; padding-top: 40px; padding-bottom: 60px; }
         .sys-container { background: #ffffff; padding: 30px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); border: 1px solid #e0e0e0; max-width: 1400px; margin: 0 auto; }
-        .sys-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0056b3; padding-bottom: 15px; margin-bottom: 25px; }
+        .sys-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0056b3; padding-bottom: 15px; margin-bottom: 25px; flex-wrap: wrap; gap: 10px; }
         .sys-title { color: #0056b3; font-weight: bold; margin: 0; font-size: 1.5rem; }
         .table th { background-color: #f8f9fa; color: #495057; font-weight: 600; white-space: nowrap; }
         .img-preview { width: 100%; max-width: 200px; border: 1px solid #dee2e6; border-radius: 4px; margin-top: 5px; }
         .section-label { font-weight: bold; border-bottom: 1px solid #dee2e6; padding-bottom: 8px; margin-bottom: 12px; margin-top: 20px; color: #0056b3; }
-        .action-btns { display: flex; gap: 5px; }
+        .action-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+        .filter-section { background-color: #f8f9fa; border: 1px solid #dee2e6; border-radius: 6px; padding: 15px 20px; margin-bottom: 25px; }
     </style>
 </head>
 <body>
@@ -61,19 +105,57 @@ $status_map = [
             <h2 class="sys-title">總執事室訂單管理</h2>
             <div>
                 <button class="btn btn-success btn-sm me-2 fw-bold" data-bs-toggle="modal" data-bs-target="#addBookingModal">＋ 手動建單</button>
-                <a href="admin_resources.php" class="btn btn-info text-white btn-sm me-2">資源管理</a>
-                <a href="index.php" class="btn btn-outline-secondary btn-sm me-2">返回排程檢視</a>
-                <a href="logout.php" class="btn btn-danger btn-sm">登出系統</a>
+                <a href="admin_resources.php" class="btn btn-info text-white btn-sm me-2 fw-bold">資源管理</a>
+                <a href="index.php" class="btn btn-outline-secondary btn-sm me-2 fw-bold">返回排程檢視</a>
+                <a href="logout.php" class="btn btn-danger btn-sm fw-bold">登出系統</a>
             </div>
         </div>
 
         <?php if (isset($_SESSION['message'])): ?>
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
+            <div class="alert alert-success alert-dismissible fade show fw-bold" role="alert">
                 <?= htmlspecialchars($_SESSION['message']) ?>
                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
             </div>
             <?php unset($_SESSION['message']); ?>
         <?php endif; ?>
+
+        <div class="filter-section">
+            <form method="GET" action="admin.php" class="row g-3 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label fw-bold text-muted small mb-1">開始日期</label>
+                    <input type="date" class="form-control form-control-sm" name="start_date" value="<?= htmlspecialchars($filter_start_date) ?>">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold text-muted small mb-1">結束日期</label>
+                    <input type="date" class="form-control form-control-sm" name="end_date" value="<?= htmlspecialchars($filter_end_date) ?>">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold text-muted small mb-1">借用項目</label>
+                    <select class="form-select form-select-sm" name="resource_type">
+                        <option value="">全部顯示</option>
+                        <option value="venue" <?= $filter_type === 'venue' ? 'selected' : '' ?>>僅看場地</option>
+                        <option value="vehicle" <?= $filter_type === 'vehicle' ? 'selected' : '' ?>>僅看車輛</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold text-muted small mb-1">審核狀態</label>
+                    <select class="form-select form-select-sm" name="status">
+                        <option value="">全部顯示</option>
+                        <option value="awaiting_signature" <?= $filter_status === 'awaiting_signature' ? 'selected' : '' ?>>待負責人簽名</option>
+                        <option value="pending" <?= $filter_status === 'pending' ? 'selected' : '' ?>>待審核</option>
+                        <option value="approved" <?= $filter_status === 'approved' ? 'selected' : '' ?>>已核准</option>
+                        <option value="rejected" <?= $filter_status === 'rejected' ? 'selected' : '' ?>>已退回</option>
+                        <option value="cancelled" <?= $filter_status === 'cancelled' ? 'selected' : '' ?>>已取消</option>
+                    </select>
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm fw-bold flex-grow-1">套用</button>
+                    <a href="admin.php" class="btn btn-outline-secondary btn-sm fw-bold">清除</a>
+                </div>
+            </form>
+        </div>
+
+        <h5 class="fw-bold mb-3">訂單列表 <span class="badge bg-secondary ms-2"><?= count($bookings) ?> 筆</span></h5>
 
         <div class="table-responsive">
             <table class="table table-hover table-bordered align-middle" style="font-size: 0.95rem;">
@@ -89,11 +171,11 @@ $status_map = [
                 </thead>
                 <tbody>
                     <?php if (empty($bookings)): ?>
-                        <tr><td colspan="6" class="text-center text-muted py-4">目前尚無任何申請紀錄</td></tr>
+                        <tr><td colspan="6" class="text-center text-muted py-4">目前查無任何申請紀錄</td></tr>
                     <?php else: ?>
                         <?php foreach ($bookings as $b): ?>
-                            <tr>
-                                <td>#<?= $b['id'] ?></td>
+                            <tr class="<?= $b['status'] == 'cancelled' ? 'opacity-50 bg-light' : '' ?>">
+                                <td class="fw-bold text-muted">#<?= $b['id'] ?></td>
                                 <td>
                                     <span class="badge <?= $status_map[$b['status']]['class'] ?>">
                                         <?= $status_map[$b['status']]['text'] ?>
@@ -107,8 +189,8 @@ $status_map = [
                                 <td><small>起：<?= date('Y-m-d H:i', strtotime($b['start_time'])) ?><br>迄：<?= date('Y-m-d H:i', strtotime($b['end_time'])) ?></small></td>
                                 <td>
                                     <div class="action-btns">
-                                        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modal-<?= $b['id'] ?>">明細 / 審核</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editModal-<?= $b['id'] ?>">編輯</button>
+                                        <button type="button" class="btn btn-sm btn-primary fw-bold" data-bs-toggle="modal" data-bs-target="#modal-<?= $b['id'] ?>">明細 / 審核</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-bs-toggle="modal" data-bs-target="#editModal-<?= $b['id'] ?>">編輯</button>
                                         <form action="admin_action.php" method="POST" class="m-0">
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="booking_id" value="<?= $b['id'] ?>">
@@ -163,9 +245,9 @@ $status_map = [
                                             <?php else: ?>
                                                 <div class="d-flex w-100 justify-content-between m-0">
                                                     <?php if ($b['status'] == 'approved'): ?>
-                                                        <a href="print_form.php?id=<?= $b['id'] ?>" target="_blank" class="btn btn-primary px-4">列印實體申請單</a>
+                                                        <a href="print_form.php?id=<?= $b['id'] ?>" target="_blank" class="btn btn-primary px-4 fw-bold">列印實體申請單</a>
                                                     <?php else: ?><div></div><?php endif; ?>
-                                                    <button type="button" class="btn btn-secondary px-4" data-bs-dismiss="modal">關閉</button>
+                                                    <button type="button" class="btn btn-secondary px-4 fw-bold" data-bs-dismiss="modal">關閉</button>
                                                 </div>
                                             <?php endif; ?>
                                         </div>
@@ -192,6 +274,7 @@ $status_map = [
                                                             <option value="pending" <?= $b['status']=='pending'?'selected':'' ?>>待審核</option>
                                                             <option value="awaiting_signature" <?= $b['status']=='awaiting_signature'?'selected':'' ?>>待負責人簽名</option>
                                                             <option value="rejected" <?= $b['status']=='rejected'?'selected':'' ?>>已退回</option>
+                                                            <option value="cancelled" <?= $b['status']=='cancelled'?'selected':'' ?>>已取消</option>
                                                         </select>
                                                     </div>
                                                     <div class="col-md-6">
@@ -235,8 +318,8 @@ $status_map = [
                                                 </div>
                                             </div>
                                             <div class="modal-footer bg-light">
-                                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-                                                <button type="submit" class="btn btn-primary">儲存變更</button>
+                                                <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">取消</button>
+                                                <button type="submit" class="btn btn-primary fw-bold">儲存變更</button>
                                             </div>
                                         </form>
                                     </div>
@@ -314,8 +397,8 @@ $status_map = [
                     </div>
                 </div>
                 <div class="modal-footer bg-light">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-                    <button type="submit" class="btn btn-success">確認建單並核准</button>
+                    <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-success fw-bold">確認建單並核准</button>
                 </div>
             </form>
         </div>
