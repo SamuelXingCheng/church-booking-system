@@ -9,6 +9,24 @@ if (!isset($_SESSION['user_logged_in']) || $_SESSION['user_logged_in'] !== true)
 require_once 'includes/db.php';
 
 // ==========================================
+// 處理「內部人員開通碼」邏輯
+// ==========================================
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['activation_code'])) {
+    $code = trim($_POST['activation_code']);
+    // 您可以在此設定專屬的開通密碼，例如 TC8888
+    if ($code === 'TC8888') {
+        $update = $pdo->prepare("UPDATE members SET is_trusted = 1 WHERE phone = ?");
+        $update->execute([$_SESSION['user_phone']]);
+        $_SESSION['is_trusted'] = true; // 更新 Session
+        $_SESSION['message'] = "開通成功！您現在已具備「內部核可人員」資格，未來借用可享免拍照、免簽名快速通關。";
+    } else {
+        $_SESSION['message'] = "開通失敗：開通碼錯誤。";
+    }
+    header("Location: my_bookings.php");
+    exit;
+}
+
+// ==========================================
 // 1. 接收與處理篩選條件 (GET 參數)
 // ==========================================
 $filter_start_date = $_GET['start_date'] ?? '';
@@ -90,7 +108,18 @@ $base_url = "{$protocol}://{$host}{$uri}";
 <div class="container-fluid">
     <div class="sys-card">
         <div class="sys-header">
-            <h3 class="text-primary fw-bold mb-0">您好，<?= htmlspecialchars($_SESSION['user_name']) ?></h3>
+            <div class="d-flex align-items-center gap-2">
+                <h3 class="text-primary fw-bold mb-0">您好，<?= htmlspecialchars($_SESSION['user_name']) ?></h3>
+                
+                <?php if(isset($_SESSION['is_trusted']) && $_SESSION['is_trusted']): ?>
+                    <span class="badge bg-warning text-dark border border-warning shadow-sm" style="font-size:0.9rem;">內部核可人員</span>
+                <?php else: ?>
+                    <form action="my_bookings.php" method="POST" class="d-flex m-0">
+                        <input type="text" name="activation_code" class="form-control form-control-sm me-1" placeholder="輸入內部開通碼" style="width: 130px;" required>
+                        <button type="submit" class="btn btn-outline-warning btn-sm text-dark fw-bold">開通快速借用</button>
+                    </form>
+                <?php endif; ?>
+            </div>
             <div>
                 <a href="book.php" class="btn btn-success btn-sm me-2 fw-bold">＋ 新增預約</a>
                 <a href="index.php" class="btn btn-outline-secondary btn-sm me-2">返回排程檢視</a>

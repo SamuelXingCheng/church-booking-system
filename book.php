@@ -10,6 +10,9 @@ try {
     die("系統錯誤：無法取得資源列表，請聯絡管理員。");
 }
 
+// 判斷是否為已開通權限的內部人員
+$is_trusted = $_SESSION['is_trusted'] ?? false;
+
 // ==========================================
 // 處理驗證失敗退回的資料 或 一鍵帶入 (Clone) 的資料
 // ==========================================
@@ -84,21 +87,21 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
             <h2 class="sys-title">新增預約申請</h2>
             <div>
                 <?php if(isset($_SESSION['user_logged_in'])): ?>
-                    <a href="my_bookings.php" class="btn btn-outline-primary btn-sm me-2">會員中心</a>
+                    <a href="my_bookings.php" class="btn btn-outline-primary btn-sm me-2 fw-bold">會員中心</a>
                 <?php else: ?>
-                    <a href="user_login.php" class="btn btn-outline-primary btn-sm me-2">常客登入</a>
+                    <a href="user_login.php" class="btn btn-outline-primary btn-sm me-2 fw-bold">常客登入</a>
                 <?php endif; ?>
-                <a href="index.php" class="btn btn-outline-secondary btn-sm">返回排程檢視</a>
+                <a href="index.php" class="btn btn-outline-secondary btn-sm fw-bold">返回排程檢視</a>
             </div>
         </div>
 
         <?php if($error_msg): ?>
             <div class="alert alert-danger py-3 mb-4 text-center border-danger">
                 <h5 class="fw-bold mb-2">預約失敗：<?= htmlspecialchars($error_msg) ?></h5>
-                <small class="text-dark">系統已保留您剛才填寫的文字資料。請修改錯誤欄位後，<strong>重新進行「影像擷取」與「電子簽名」</strong>即可再次送出。</small>
+                <small class="text-dark">系統已保留您填寫的文字資料。請修改錯誤欄位後，<?php echo $is_trusted ? '再次送出申請' : '<strong>重新進行影像擷取與電子簽名</strong>'; ?>即可。</small>
             </div>
         <?php elseif(!empty($clone)): ?>
-            <div class="alert alert-success py-2 fw-bold mb-4">系統已自動帶入您先前的借用資料，請重新選擇「開始/結束時間」並完成拍照簽名即可。</div>
+            <div class="alert alert-success py-2 fw-bold mb-4">系統已自動帶入歷史借用資料，請重新設定時間並提交。</div>
         <?php endif; ?>
 
         <form id="bookingForm" action="process_book.php" method="POST">
@@ -213,6 +216,7 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
                 </div>
             </div>
 
+            <?php if (!$is_trusted): ?>
             <div class="section-title">02. 身份核實 (影像擷取) <span class="text-danger">*</span></div>
             <div class="camera-container">
                 <div class="mb-3">
@@ -220,8 +224,8 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
                     <img id="photo-preview" src="" alt="影像預覽">
                 </div>
                 <div>
-                    <button type="button" id="snap-btn" class="btn btn-primary btn-sm">擷取影像</button>
-                    <button type="button" id="retake-btn" class="btn btn-warning btn-sm" style="display:none;">重新擷取</button>
+                    <button type="button" id="snap-btn" class="btn btn-primary btn-sm fw-bold">擷取影像</button>
+                    <button type="button" id="retake-btn" class="btn btn-warning btn-sm fw-bold" style="display:none;">重新擷取</button>
                 </div>
                 <input type="hidden" id="selfie_data" name="selfie_data" required>
             </div>
@@ -248,12 +252,21 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
                             <canvas id="signature-pad" style="width: 100%; height: 300px; background-color: #ffffff; border: 1px solid #ced4da; border-radius: 4px; touch-action: none; cursor: crosshair;"></canvas>
                         </div>
                         <div class="modal-footer justify-content-between bg-light">
-                            <button type="button" id="clear-signature" class="btn btn-outline-danger px-4">清除重簽</button>
-                            <button type="button" id="save-signature" class="btn btn-primary px-4">確認簽名</button>
+                            <button type="button" id="clear-signature" class="btn btn-outline-danger px-4 fw-bold">清除重簽</button>
+                            <button type="button" id="save-signature" class="btn btn-primary px-4 fw-bold">確認簽名</button>
                         </div>
                     </div>
                 </div>
             </div>
+            
+            <?php else: ?>
+            <input type="hidden" id="selfie_data" name="selfie_data" value="TRUSTED">
+            <input type="hidden" id="signature_data" name="signature_data" value="TRUSTED">
+            
+            <div class="alert alert-secondary py-3 mt-4 fw-bold text-center border shadow-sm">
+                系統提示：您具備內部核可人員權限，已為您自動省略身份核實與簽名流程。
+            </div>
+            <?php endif; ?>
 
             <hr class="my-4">
 
@@ -275,8 +288,8 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
                 <div id="rulesModalContent" style="white-space: pre-wrap; font-size: 0.95rem; line-height: 1.6; color: #333333;"></div>
             </div>
             <div class="modal-footer bg-light justify-content-between">
-                <button type="button" class="btn btn-outline-secondary" id="downloadRulesBtn">下載規範留存</button>
-                <button type="button" class="btn btn-primary px-4" data-bs-dismiss="modal">我已詳細閱讀並同意遵守</button>
+                <button type="button" class="btn btn-outline-secondary fw-bold" id="downloadRulesBtn">下載規範留存</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" data-bs-dismiss="modal">我已詳細閱讀並同意遵守</button>
             </div>
         </div>
     </div>
@@ -381,7 +394,6 @@ document.addEventListener('DOMContentLoaded', function() {
         usageTypeSelect.addEventListener('change', updateFormDisplay);
     }
 
-    // 若有預設值，自動展開區塊並關閉同意視窗干擾
     if (resourceSelect.value) {
         hasAgreedVehicle = true;
         hasAgreedVenue = true;
@@ -400,6 +412,8 @@ document.addEventListener('DOMContentLoaded', function() {
         URL.revokeObjectURL(link.href);
     });
 
+    <?php if (!$is_trusted): ?>
+    // 只有一般人員才會載入相機與簽名板的相關 JS
     const video = document.getElementById('camera-stream');
     const photoPreview = document.getElementById('photo-preview');
     const snapBtn = document.getElementById('snap-btn');
@@ -474,11 +488,20 @@ document.addEventListener('DOMContentLoaded', function() {
         
         signatureModal.hide();
     });
+    <?php endif; ?>
 
+    // 送出表單前的終極防呆檢測
     document.getElementById('bookingForm').addEventListener('submit', function(e) {
-        if (!selfieDataInput.value) { e.preventDefault(); alert('操作未完成：請先執行【擷取影像】以完成身份核實程序。'); return; }
+        const selfieValue = document.getElementById('selfie_data').value;
+        const signatureValue = document.getElementById('signature_data').value;
         
-        if (!document.getElementById('signature_data').value) { 
+        if (selfieValue !== 'TRUSTED' && !selfieValue) { 
+            e.preventDefault(); 
+            alert('操作未完成：請先執行【擷取影像】以完成身份核實程序。'); 
+            return; 
+        }
+        
+        if (signatureValue !== 'TRUSTED' && !signatureValue) { 
             e.preventDefault(); 
             alert('操作未完成：請點擊簽名區塊並完成電子簽名程序。'); 
             return; 

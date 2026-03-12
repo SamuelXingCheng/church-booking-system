@@ -18,7 +18,6 @@ $filter_type       = $_GET['resource_type'] ?? '';
 $filter_status     = $_GET['status'] ?? '';
 
 try {
-    // 建立基礎 SQL 語法
     $sql = "SELECT b.*, r.name AS resource_name, r.type AS resource_type 
             FROM bookings b
             JOIN resources r ON b.resource_id = r.id
@@ -26,7 +25,6 @@ try {
             
     $params = [];
 
-    // 動態疊加篩選條件
     if (!empty($filter_start_date)) {
         $sql .= " AND b.start_time >= :start_date";
         $params[':start_date'] = $filter_start_date . ' 00:00:00';
@@ -47,7 +45,6 @@ try {
         $params[':status'] = $filter_status;
     }
 
-    // 預設排序：待處理的在最前面，再來是時間由近到遠，最後依編號
     $sql .= " ORDER BY 
               CASE 
                 WHEN b.status = 'awaiting_signature' THEN 1
@@ -60,7 +57,6 @@ try {
     $stmt->execute($params);
     $bookings = $stmt->fetchAll();
 
-    // 同時撈取所有資源清單 (供編輯/新增表單的下拉選單使用)
     $res_stmt = $pdo->query("SELECT * FROM resources ORDER BY type DESC, id ASC");
     $all_resources = $res_stmt->fetchAll();
 
@@ -103,10 +99,11 @@ $status_map = [
         
         <div class="sys-header">
             <h2 class="sys-title">總執事室訂單管理</h2>
-            <div>
-                <button class="btn btn-success btn-sm me-2 fw-bold" data-bs-toggle="modal" data-bs-target="#addBookingModal">＋ 手動建單</button>
-                <a href="admin_resources.php" class="btn btn-info text-white btn-sm me-2 fw-bold">資源管理</a>
-                <a href="index.php" class="btn btn-outline-secondary btn-sm me-2 fw-bold">返回排程檢視</a>
+            <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-success btn-sm fw-bold" data-bs-toggle="modal" data-bs-target="#addBookingModal">+ 手動建單</button>
+                <a href="admin_members.php" class="btn btn-warning btn-sm fw-bold text-dark">內部人員管理</a>
+                <a href="admin_resources.php" class="btn btn-info text-white btn-sm fw-bold">資源管理</a>
+                <a href="index.php" class="btn btn-outline-secondary btn-sm fw-bold">返回排程檢視</a>
                 <a href="logout.php" class="btn btn-danger btn-sm fw-bold">登出系統</a>
             </div>
         </div>
@@ -221,8 +218,12 @@ $status_map = [
                                             <div class="row mt-4">
                                                 <div class="col-md-6 border-end text-center">
                                                     <div class="section-label text-center mt-0">申請人存證</div>
-                                                    <?php if($b['applicant_selfie_path']): ?><img src="<?= $b['applicant_selfie_path'] ?>" class="img-preview mb-2"><?php endif; ?>
-                                                    <?php if($b['applicant_signature_path']): ?><img src="<?= $b['applicant_signature_path'] ?>" class="img-preview bg-light"><?php endif; ?>
+                                                    <?php if($b['applicant_selfie_path'] === 'TRUSTED_INTERNAL_USER'): ?>
+                                                        <div class="alert alert-warning py-2 small fw-bold">內部核可人員（免核實流程）</div>
+                                                    <?php else: ?>
+                                                        <?php if($b['applicant_selfie_path']): ?><img src="<?= $b['applicant_selfie_path'] ?>" class="img-preview mb-2"><?php endif; ?>
+                                                        <?php if($b['applicant_signature_path']): ?><img src="<?= $b['applicant_signature_path'] ?>" class="img-preview bg-light"><?php endif; ?>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <div class="col-md-6 text-center">
                                                     <div class="section-label text-center mt-0">負責人存證</div>
@@ -239,8 +240,8 @@ $status_map = [
                                             <?php if ($b['status'] == 'pending'): ?>
                                                 <form action="admin_action.php" method="POST" class="d-flex w-100 justify-content-between m-0">
                                                     <input type="hidden" name="booking_id" value="<?= $b['id'] ?>">
-                                                    <button type="submit" name="action" value="reject" class="btn btn-outline-danger px-4" onclick="return confirm('確定退回？');">退回申請</button>
-                                                    <button type="submit" name="action" value="approve" class="btn btn-success px-4" onclick="return confirm('確定核准？');">核准申請</button>
+                                                    <button type="submit" name="action" value="reject" class="btn btn-outline-danger px-4 fw-bold" onclick="return confirm('確定退回？');">退回申請</button>
+                                                    <button type="submit" name="action" value="approve" class="btn btn-success px-4 fw-bold" onclick="return confirm('確定核准？');">核准申請</button>
                                                 </form>
                                             <?php else: ?>
                                                 <div class="d-flex w-100 justify-content-between m-0">
@@ -254,7 +255,7 @@ $status_map = [
                                     </div>
                                 </div>
                             </div>
-
+                            
                             <div class="modal fade" id="editModal-<?= $b['id'] ?>" tabindex="-1" aria-hidden="true">
                                 <div class="modal-dialog modal-lg">
                                     <div class="modal-content">

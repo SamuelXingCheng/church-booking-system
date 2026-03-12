@@ -59,6 +59,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['user_phone'] = $user['phone'];
                 $_SESSION['user_name'] = $user['name'];
                 $_SESSION['user_district'] = $user['district'];
+                // 【新增】將使用者的信任狀態存入 Session
+                $_SESSION['is_trusted'] = (bool)$user['is_trusted']; 
                 header("Location: my_bookings.php");
                 exit;
             } else {
