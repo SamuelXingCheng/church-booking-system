@@ -33,8 +33,9 @@ try {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>負責人簽核作業 - 台中市召會</title>
+    <title>場地車輛借用 負責人簽核作業 - 台中市召會</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
     <style>
         body { background-color: #f4f6f9; color: #333333; font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif; padding-top: 40px; padding-bottom: 60px; }
@@ -43,13 +44,9 @@ try {
         .sys-title { color: #0056b3; font-weight: bold; margin: 0; font-size: 1.5rem; }
         .info-table th { background-color: #f8f9fa; width: 25%; color: #495057; }
         
-        /* 新增：相機區塊樣式 */
         .camera-container { background: #e9ecef; border: 1px solid #ced4da; border-radius: 4px; padding: 15px; text-align: center; }
         #camera-stream, #photo-preview { width: 100%; max-width: 400px; height: auto; border: 1px solid #adb5bd; background-color: #000; }
         #photo-preview { display: none; }
-        
-        .signature-container { border: 1px solid #ced4da; border-radius: 4px; background-color: #ffffff; }
-        canvas#signature-pad { width: 100%; height: 250px; cursor: crosshair; }
     </style>
 </head>
 <body>
@@ -136,24 +133,39 @@ try {
                 </div>
             </div>
 
-            <div class="mb-2">
+            <div class="mb-4">
                 <label class="form-label fw-bold">負責人電子簽名 <span class="text-danger">*</span></label>
-                <div class="signature-container">
-                    <canvas id="signature-pad"></canvas>
+                <div id="signature-trigger-area" class="border p-4 text-center rounded bg-light" style="cursor: pointer; border-style: dashed !important; border-width: 2px !important;" data-bs-toggle="modal" data-bs-target="#signatureModal">
+                    <span id="signature-placeholder" class="text-muted fw-bold" style="font-size: 1.1rem;">請點擊此處開啟簽名板</span>
+                    <img id="signature-preview" src="" alt="簽名預覽" style="display: none; max-height: 120px; margin: 0 auto; mix-blend-mode: multiply;">
                 </div>
+                <input type="hidden" id="responsible_signature_data" name="responsible_signature_data" required>
             </div>
-            
-            <div class="text-end mb-4">
-                <button type="button" id="clear-signature" class="btn btn-outline-danger btn-sm">清除重簽</button>
-            </div>
-            
-            <input type="hidden" id="responsible_signature_data" name="responsible_signature_data" required>
 
             <div class="d-grid gap-2 mt-4">
                 <button type="submit" class="btn btn-success btn-lg">確認無誤，核准並送出</button>
             </div>
         </form>
 
+    </div>
+</div>
+
+<div class="modal fade" id="signatureModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-light">
+                <h5 class="modal-title fw-bold text-primary">電子簽名作業</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body bg-light p-3">
+                <p class="text-muted small mb-2 text-center">請於下方白色區域內簽名</p>
+                <canvas id="signature-pad" style="width: 100%; height: 300px; background-color: #ffffff; border: 1px solid #ced4da; border-radius: 4px; touch-action: none; cursor: crosshair;"></canvas>
+            </div>
+            <div class="modal-footer justify-content-between bg-light">
+                <button type="button" id="clear-signature" class="btn btn-outline-danger px-4">清除重簽</button>
+                <button type="button" id="save-signature" class="btn btn-primary px-4">確認簽名</button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -211,25 +223,48 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
     // ==========================================
-    // 2. 電子簽核邏輯 (Signature Pad)
+    // 2. 電子簽核邏輯 (彈出視窗改良版)
     // ==========================================
     const canvas = document.getElementById('signature-pad');
     const signaturePad = new SignaturePad(canvas, { backgroundColor: 'rgba(255, 255, 255, 0)', penColor: '#000000' });
+    const signatureModalEl = document.getElementById('signatureModal');
+    const signatureModal = new bootstrap.Modal(signatureModalEl);
+
+    // 必須等 Modal 完全顯示後，才計算畫布大小，避免破圖或游標偏移
+    signatureModalEl.addEventListener('shown.bs.modal', function () {
+        resizeCanvas();
+    });
 
     function resizeCanvas() {
-        const ratio =  Math.max(window.devicePixelRatio || 1, 1);
+        const ratio = Math.max(window.devicePixelRatio || 1, 1);
         canvas.width = canvas.offsetWidth * ratio;
         canvas.height = canvas.offsetHeight * ratio;
         canvas.getContext("2d").scale(ratio, ratio);
         signaturePad.clear(); 
     }
-    window.addEventListener("resize", resizeCanvas);
-    resizeCanvas(); 
 
     document.getElementById('clear-signature').addEventListener('click', function () {
         signaturePad.clear();
     });
 
+    // 按下確認簽名後的處理動作
+    document.getElementById('save-signature').addEventListener('click', function () {
+        if (signaturePad.isEmpty()) {
+            alert('系統提示：請於空白處完成簽名。');
+            return;
+        }
+        // 擷取圖片並填入隱藏欄位
+        const dataURL = signaturePad.toDataURL('image/png');
+        document.getElementById('responsible_signature_data').value = dataURL;
+        
+        // 顯示預覽圖、隱藏提示文字
+        document.getElementById('signature-preview').src = dataURL;
+        document.getElementById('signature-preview').style.display = 'block';
+        document.getElementById('signature-placeholder').style.display = 'none';
+        
+        // 關閉視窗
+        signatureModal.hide();
+    });
 
     // ==========================================
     // 3. 表單送出前驗證
@@ -241,12 +276,12 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         
-        if (signaturePad.isEmpty()) {
+        // 【修改】驗證隱藏的簽名欄位
+        if (!document.getElementById('responsible_signature_data').value) {
             e.preventDefault();
-            alert('操作未完成：請於簽核區塊完成簽名程序。');
+            alert('操作未完成：請點擊簽名區塊並完成電子簽名程序。');
             return;
         }
-        document.getElementById('responsible_signature_data').value = signaturePad.toDataURL('image/png');
     });
 });
 </script>

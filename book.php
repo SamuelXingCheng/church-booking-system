@@ -1,5 +1,6 @@
 <?php
 // book.php
+session_start();
 require_once 'includes/db.php';
 
 try {
@@ -8,6 +9,31 @@ try {
 } catch (PDOException $e) {
     die("系統錯誤：無法取得資源列表，請聯絡管理員。");
 }
+
+// ==========================================
+// 處理一鍵帶入 (Clone) 與預設會員資料
+// ==========================================
+$clone = [];
+if (isset($_GET['clone_id']) && isset($_SESSION['user_phone'])) {
+    // 安全檢查：只能複製自己申請過的單
+    $stmt = $pdo->prepare("SELECT * FROM bookings WHERE id = ? AND phone = ?");
+    $stmt->execute([$_GET['clone_id'], $_SESSION['user_phone']]);
+    $clone = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+}
+
+// 設定各欄位的預設值 (若有 clone 資料則優先使用舊單內容，否則使用 session 裡的會員基本資料)
+$def_name     = $clone['applicant_name'] ?? $_SESSION['user_name'] ?? '';
+$def_phone    = $clone['phone'] ?? $_SESSION['user_phone'] ?? '';
+$def_district = $clone['district'] ?? $_SESSION['user_district'] ?? '';
+$def_purpose  = $clone['purpose'] ?? '';
+$def_dest     = $clone['destination'] ?? '';
+$def_driver   = $clone['driver_name'] ?? '';
+$def_driver_id = $clone['driver_id_number'] ?? '';
+$def_driver_phone = $clone['driver_phone'] ?? '';
+$def_attendee = $clone['attendee_count'] ?? '';
+$def_res_id   = $clone['resource_id'] ?? '';
+$def_usage    = $clone['usage_type'] ?? 'official';
+$def_equipment_personnel = $clone['equipment_reqs'] ?? ''; 
 ?>
 <!DOCTYPE html>
 <html lang="zh-TW">
@@ -31,7 +57,6 @@ try {
         #camera-stream, #photo-preview { width: 100%; max-width: 400px; height: auto; border: 1px solid #adb5bd; background-color: #000; }
         #photo-preview { display: none; }
         
-        /* 動態欄位隱藏樣式 */
         .dynamic-section { display: none; padding: 15px; background-color: #f8f9fa; border: 1px solid #e9ecef; border-radius: 5px; margin-top: 15px; }
     </style>
 </head>
@@ -40,9 +65,20 @@ try {
 <div class="container">
     <div class="sys-card">
         <div class="sys-header">
-            <h2 class="sys-title">新增資源預約申請</h2>
-            <a href="index.php" class="btn btn-outline-secondary btn-sm">返回排程檢視</a>
+            <h2 class="sys-title">新增預約申請</h2>
+            <div>
+                <?php if(isset($_SESSION['user_logged_in'])): ?>
+                    <a href="my_bookings.php" class="btn btn-outline-primary btn-sm me-2">會員中心</a>
+                <?php else: ?>
+                    <a href="user_login.php" class="btn btn-outline-primary btn-sm me-2">常客登入</a>
+                <?php endif; ?>
+                <a href="index.php" class="btn btn-outline-secondary btn-sm">返回排程檢視</a>
+            </div>
         </div>
+
+        <?php if(!empty($clone)): ?>
+            <div class="alert alert-success py-2 fw-bold">系統已自動帶入您先前的借用資料，請重新選擇「開始/結束時間」並完成拍照簽名即可。</div>
+        <?php endif; ?>
 
         <form id="bookingForm" action="process_book.php" method="POST">
             
@@ -53,7 +89,7 @@ try {
                     <select class="form-select" name="resource_id" id="resource_id" required>
                         <option value="" data-type="">請選擇借用項目...</option>
                         <?php foreach ($resources as $res): ?>
-                            <option value="<?= $res['id'] ?>" data-type="<?= $res['type'] ?>">
+                            <option value="<?= $res['id'] ?>" data-type="<?= $res['type'] ?>" <?= ($res['id'] == $def_res_id) ? 'selected' : '' ?>>
                                 <?= $res['type'] == 'venue' ? '【場地】' : '【車輛】' ?> 
                                 <?= htmlspecialchars($res['name']) ?> 
                             </option>
@@ -63,15 +99,15 @@ try {
                 
                 <div class="col-md-4">
                     <label class="form-label">申請人姓名 <span class="text-danger">*</span></label>
-                    <input type="text" class="form-control" name="applicant_name" required>
+                    <input type="text" class="form-control" name="applicant_name" value="<?= htmlspecialchars($def_name) ?>" required>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">聯絡電話 <span class="text-danger">*</span></label>
-                    <input type="text" class="form-control" name="phone" required>
+                    <input type="text" class="form-control" name="phone" value="<?= htmlspecialchars($def_phone) ?>" required>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">所屬大區/小區 <span class="text-danger">*</span></label>
-                    <input type="text" class="form-control" name="district" required placeholder="例如：一大區 復興小區">
+                    <input type="text" class="form-control" name="district" value="<?= htmlspecialchars($def_district) ?>" required placeholder="例如：一大區 復興小區">
                 </div>
 
                 <div class="col-md-6">
@@ -84,13 +120,13 @@ try {
                 </div>
                 <div class="col-12">
                     <label class="form-label">使用事由 / 活動名稱 <span class="text-danger">*</span></label>
-                    <input type="text" class="form-control" name="purpose" required>
+                    <input type="text" class="form-control" name="purpose" value="<?= htmlspecialchars($def_purpose) ?>" required>
                 </div>
                 <div class="col-md-12 mt-3">
                     <label class="form-label">借用性質 <span class="text-danger">*</span></label>
                     <select class="form-select" name="usage_type" id="usage_type" required>
-                        <option value="official">教會公務借用 (免收費)</option>
-                        <option value="personal">個人借用 (依各資源規定收費)</option>
+                        <option value="official" <?= ($def_usage == 'official') ? 'selected' : '' ?>>教會公務借用 (免奉獻款)</option>
+                        <option value="personal" <?= ($def_usage == 'personal') ? 'selected' : '' ?>>個人借用 (依規定收取奉獻款)</option>
                     </select>
                 </div>
             </div>
@@ -100,23 +136,19 @@ try {
                 <div class="row g-3">
                     <div class="col-md-12">
                         <label class="form-label">目的地 <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control dynamic-input-vehicle" name="destination" placeholder="例如：相調中心">
+                        <input type="text" class="form-control dynamic-input-vehicle" name="destination" value="<?= htmlspecialchars($def_dest) ?>" placeholder="例如：相調中心">
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">駕駛人姓名 <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control dynamic-input-vehicle" name="driver_name">
+                        <input type="text" class="form-control dynamic-input-vehicle" name="driver_name" value="<?= htmlspecialchars($def_driver) ?>">
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">駕駛人身份證字號 <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control dynamic-input-vehicle" name="driver_id_number">
+                        <input type="text" class="form-control dynamic-input-vehicle" name="driver_id_number" value="<?= htmlspecialchars($def_driver_id) ?>">
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">駕駛人聯絡電話 <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control dynamic-input-vehicle" name="driver_phone">
-                    </div>
-                    <div id="truck-fee-notice" class="mt-3" style="display: none; background-color: #fff3cd; border: 1px solid #ffe69c; color: #856404; padding: 12px; border-radius: 4px; font-weight: bold;">
-                        【費用提示】貨車個人借用需收取費用：50公里內基本費 500 元；超過 50 公里部分，每公里加收 10 元。
-                        <br><span style="font-weight: normal; font-size: 0.9em;">(實際費用將於歸還車輛時，由警衛室依里程表計算並填寫繳費單)</span>
+                        <input type="text" class="form-control dynamic-input-vehicle" name="driver_phone" value="<?= htmlspecialchars($def_driver_phone) ?>">
                     </div>
                 </div>
             </div>
@@ -126,7 +158,7 @@ try {
                 <div class="row g-3">
                     <div class="col-md-12">
                         <label class="form-label">預計人數</label>
-                        <input type="text" class="form-control" name="attendee_count" placeholder="例如：弟兄20人、姊妹30人">
+                        <input type="text" class="form-control" name="attendee_count" value="<?= htmlspecialchars($def_attendee) ?>" placeholder="例如：弟兄20人、姊妹30人">
                     </div>
                     <div class="col-md-12">
                         <label class="form-label">使用設備需求 (可複選)</label>
@@ -143,11 +175,19 @@ try {
                                 <input class="form-check-input" type="checkbox" name="equipment[]" value="錄音/錄影" id="eq3">
                                 <label class="form-check-label" for="eq3">錄音 / 錄影</label>
                             </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="equipment[]" value="福音背心" id="eq4">
+                                <label class="form-check-label" for="eq4">福音背心</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="equipment[]" value="餅杯用具" id="eq5">
+                                <label class="form-check-label" for="eq5">餅杯用具</label>
+                            </div>
                         </div>
                     </div>
                     <div class="col-md-12 mt-3">
                         <label class="form-label">專項人員聯絡資訊 (若需操作電器或機械停車位)</label>
-                        <input type="text" class="form-control" name="equipment_personnel" placeholder="姓名與電話">
+                        <input type="text" class="form-control" name="equipment_personnel" value="<?= htmlspecialchars($def_equipment_personnel) ?>" placeholder="姓名與電話">
                     </div>
                 </div>
             </div>
@@ -204,25 +244,109 @@ try {
     </div>
 </div>
 
+<div class="modal fade" id="rulesModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-light">
+                <h5 class="modal-title fw-bold text-primary" id="rulesModalTitle">系統提示：借用規範</h5>
+            </div>
+            <div class="modal-body bg-white">
+                <div id="rulesModalContent" style="white-space: pre-wrap; font-size: 0.95rem; line-height: 1.6; color: #333333;"></div>
+            </div>
+            <div class="modal-footer bg-light justify-content-between">
+                <button type="button" class="btn btn-outline-secondary" id="downloadRulesBtn">下載規範留存</button>
+                <button type="button" class="btn btn-primary px-4" data-bs-dismiss="modal">我已詳細閱讀並同意遵守</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     
-    // 0. 動態表單顯示邏輯
     const resourceSelect = document.getElementById('resource_id');
     const usageTypeSelect = document.getElementById('usage_type');
     const vehicleSection = document.getElementById('vehicle-section');
     const venueSection = document.getElementById('venue-section');
     const vehicleInputs = document.querySelectorAll('.dynamic-input-vehicle');
-    const truckFeeNotice = document.getElementById('truck-fee-notice');
+
+    const rulesModalEl = document.getElementById('rulesModal');
+    const rulesModal = new bootstrap.Modal(rulesModalEl);
+    const rulesModalTitle = document.getElementById('rulesModalTitle');
+    const rulesModalContent = document.getElementById('rulesModalContent');
+    const downloadRulesBtn = document.getElementById('downloadRulesBtn');
+    
+    let currentRuleText = '';
+    let currentRuleTitle = '';
+    let hasAgreedVehicle = false;
+    let hasAgreedVenue = false;
+
+    // 定義完整車輛規範文字 (加入 <strong> 標籤設定粗體)
+    const vehicleRules = `<strong>【台中市召會 公務車使用規範】</strong>
+
+<strong>一、 申請規定與駕駛資格</strong>
+1. 申請時程：請於用車日 <strong>3 天前</strong>（不含休假日）提出申請，並載明申請人、駕駛者、用途及目的地等資料。申請單需有區負責或專項負責弟兄簽名具保。
+2. 駕駛限制：為顧及行車及行人安全，<strong>絕對禁止學生駕駛汽車</strong>，請服事者務必配合。
+3. 駕駛資格：駕駛人須有合格駕照，新手駕駛需有老練弟兄陪同。
+4. 安全規範：為維護行車安全，請繫安全帶，嚴禁超載。<strong>嚴禁酒駕</strong>（違者永久禁止駕駛福音車）。
+
+<strong>二、 車輛點交與歸還</strong>
+1. 行前檢查：使用車輛前請先檢查有無異樣，不要勉強使用。發現有異常者請速向總執事室回報處理；使用中有任何異常狀況亦同。
+2. 歸還標準：車輛交回前<strong>需加滿油</strong>，車輛內、外部要整理乾淨，經總執事室總務確認再交車。
+
+<strong>三、 事故處理與費用責任</strong>
+1. 費用結算：車輛行駛高速公路 ETC 費用，按實際繳費。因召會聚會接送服事、接待來訪聖徒需用，或因公務派車，經總執事室認定得免計費。
+2. 事故與違規責任：請依規定駕駛，若有車損、違規或超速罰款及一切災損，由<strong>申請人及駕駛人擔負全部責任</strong>。
+3. 交通事故通報順序：(1)報警處理 (2)通報總執事室總務 (3)勿私下和解。`;
+
+    // 定義完整場地規範文字 (加入 <strong> 標籤設定粗體)
+    const venueRules = `<strong>【台中市召會 場地借用規範】</strong>
+
+<strong>一、 借用資格與申請時程</strong>
+1. 用途限制：會場使用僅限於聖徒聚會，包含特會、訓練、相調及結婚聚會等相關事宜。
+2. 申請期限：所有場地借用必須提前提出登記。本地召會須於 <strong>2 週前</strong>提出；外地召會須於 <strong>1 個月前</strong>提出。
+
+<strong>二、 現場服事與設施管理</strong>
+1. 人員安排：借用單位須自行安排相關服事人員，包含：電器音響、空調、交通管制、機械車位操作及招待人員。
+2. 設備復原：會後必須確實巡視，並確認照明、空調、水電等所有設施皆已關閉。
+3. 場地陳設：會場內之桌椅等傢俱陳設，若需移動，必須先徵得「總執事室」同意；且務必於聚會結束前將場地<strong>恢復原狀</strong>。
+
+<strong>三、 會場水電奉獻款計算標準</strong> 
+(每單位時段：上午08:30-12:30 / 下午12:30-17:30 / 晚上18:00-21:30)
+
+1. 復興大樓：
+   - 2樓 (15,000元)：包括電梯、停車場、空調、燈光、音響
+   - 5樓 (7,000元)：包括電梯、停車場、空調、燈光、音響
+   - 6樓 (2,000元)：廚房、餐廳、燈光、空調、瓦斯
+   - 5+6樓 (8,000元)：電梯、停車場、空調、燈光、音響、廚房、餐廳
+   - 5樓 120~200人 (20元/人)：專項及半時間訓練追求使用
+
+* 專案折扣：作為召會訓練或特會只收75%、現職/離退全時間服事者結婚聚會只酌收50%。`;
 
     function updateFormDisplay() {
+        if (!resourceSelect.value) return; 
+        
         const selectedOption = resourceSelect.options[resourceSelect.selectedIndex];
         const resourceType = selectedOption.getAttribute('data-type');
-        const resourceName = selectedOption.text;
         
-        const usageType = usageTypeSelect ? usageTypeSelect.value : 'official';
+        // 動態判定要顯示哪一份規範
+        if (resourceType === 'vehicle' && !hasAgreedVehicle) {
+            currentRuleTitle = '公務車使用規範';
+            currentRuleText = vehicleRules;
+            rulesModalTitle.innerText = '系統提示：' + currentRuleTitle;
+            rulesModalContent.innerHTML = currentRuleText;
+            rulesModal.show();
+            hasAgreedVehicle = true; 
+        } else if (resourceType === 'venue' && !hasAgreedVenue) {
+            currentRuleTitle = '場地借用規範';
+            currentRuleText = venueRules;
+            rulesModalTitle.innerText = '系統提示：' + currentRuleTitle;
+            rulesModalContent.innerHTML = currentRuleText;
+            rulesModal.show();
+            hasAgreedVenue = true; 
+        }
 
-        // 1. 處理車輛與場地專用區塊的切換
+        // 處理表單欄位的切換 (只顯示對應的欄位)
         vehicleSection.style.display = 'none';
         venueSection.style.display = 'none';
         vehicleInputs.forEach(input => input.removeAttribute('required'));
@@ -233,15 +357,6 @@ document.addEventListener('DOMContentLoaded', function() {
         } else if (resourceType === 'venue') {
             venueSection.style.display = 'block';
         }
-
-        // 2. 處理貨車收費提示 (必須是貨車 + 個人借用)
-        if (truckFeeNotice) {
-            if (resourceName.includes('貨車') && usageType === 'personal') {
-                truckFeeNotice.style.display = 'block';
-            } else {
-                truckFeeNotice.style.display = 'none';
-            }
-        }
     }
 
     resourceSelect.addEventListener('change', updateFormDisplay);
@@ -249,7 +364,27 @@ document.addEventListener('DOMContentLoaded', function() {
         usageTypeSelect.addEventListener('change', updateFormDisplay);
     }
 
-    // 1. 影像擷取邏輯 (WebRTC)
+    // 【新增】頁面載入時，如果已有預設選項 (一鍵帶入)，自動展開對應區塊
+    if (resourceSelect.value) {
+        hasAgreedVehicle = true;
+        hasAgreedVenue = true;
+        updateFormDisplay();
+    }
+
+    // 處理下載規範按鈕邏輯
+    downloadRulesBtn.addEventListener('click', function() {
+        const plainText = currentRuleText.replace(/<[^>]*>?/gm, '');
+        const blob = new Blob([plainText], { type: 'text/plain;charset=utf-8' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = currentRuleTitle + '.txt';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(link.href);
+    });
+
+    // === 以下為影像擷取與電子簽核邏輯 ===
     const video = document.getElementById('camera-stream');
     const photoPreview = document.getElementById('photo-preview');
     const snapBtn = document.getElementById('snap-btn');
@@ -289,13 +424,11 @@ document.addEventListener('DOMContentLoaded', function() {
         selfieDataInput.value = ''; 
     });
 
-    // 2. 電子簽核邏輯 (彈出視窗改良版)
     const canvas = document.getElementById('signature-pad');
     const signaturePad = new SignaturePad(canvas, { backgroundColor: 'rgba(255, 255, 255, 0)', penColor: '#000000' });
     const signatureModalEl = document.getElementById('signatureModal');
     const signatureModal = new bootstrap.Modal(signatureModalEl);
 
-    // 關鍵修正：必須等 Modal 完全顯示後，才計算畫布大小，避免破圖或游標偏移
     signatureModalEl.addEventListener('shown.bs.modal', function () {
         resizeCanvas();
     });
@@ -305,37 +438,31 @@ document.addEventListener('DOMContentLoaded', function() {
         canvas.width = canvas.offsetWidth * ratio;
         canvas.height = canvas.offsetHeight * ratio;
         canvas.getContext("2d").scale(ratio, ratio);
-        signaturePad.clear(); // 調整大小後必須清空畫布
+        signaturePad.clear(); 
     }
 
     document.getElementById('clear-signature').addEventListener('click', function () {
         signaturePad.clear();
     });
 
-    // 按下確認簽名後的處理動作
     document.getElementById('save-signature').addEventListener('click', function () {
         if (signaturePad.isEmpty()) {
             alert('系統提示：請於空白處完成簽名。');
             return;
         }
-        // 擷取圖片並填入隱藏欄位
         const dataURL = signaturePad.toDataURL('image/png');
         document.getElementById('signature_data').value = dataURL;
         
-        // 顯示預覽圖、隱藏提示文字
         document.getElementById('signature-preview').src = dataURL;
         document.getElementById('signature-preview').style.display = 'block';
         document.getElementById('signature-placeholder').style.display = 'none';
         
-        // 關閉視窗
         signatureModal.hide();
     });
 
-    // 3. 提交前驗證
     document.getElementById('bookingForm').addEventListener('submit', function(e) {
         if (!selfieDataInput.value) { e.preventDefault(); alert('操作未完成：請先執行【擷取影像】以完成身份核實程序。'); return; }
         
-        // 修改驗證：確認隱藏欄位是否有資料
         if (!document.getElementById('signature_data').value) { 
             e.preventDefault(); 
             alert('操作未完成：請點擊簽名區塊並完成電子簽名程序。'); 
