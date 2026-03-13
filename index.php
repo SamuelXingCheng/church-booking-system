@@ -32,8 +32,13 @@ session_start();
             font-weight: bold; 
             margin: 0;
             letter-spacing: 1px;
+            line-height: 1.4;
         }
         
+        /* 電腦版預設不顯示標題的斷行 */
+        .mobile-break { display: none; }
+        .system-name { white-space: nowrap; }
+
         #calendar-container { 
             background: #ffffff; 
             padding: 25px; 
@@ -67,7 +72,6 @@ session_start();
             padding: 2px 4px;
         }
 
-        /* 優化行事曆事件的文字顯示 */
         .fc-event-title {
             font-size: 0.85rem;
             font-weight: 500;
@@ -80,9 +84,44 @@ session_start();
         .fc-event-time {
             display: none !important;
         }
+
+        /* 電腦版按鈕區塊的預設排列 */
+        .action-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+        }
         
-        /* 手機版行事曆工具列優化 (響應式排版) */
+        /* ========================================== */
+        /* 手機版 (寬度 < 768px) 專屬樣式覆寫 */
+        /* ========================================== */
         @media (max-width: 768px) {
+            /* 標題強制換行處理 */
+            .sys-title { font-size: 1.35rem; }
+            .mobile-break { display: block; }
+            
+            /* 按鈕區塊垂直排列與順序調換 */
+            .action-buttons {
+                flex-direction: column;
+                align-items: stretch;
+                width: 100%;
+                margin-top: 15px;
+                gap: 10px;
+            }
+
+            .action-buttons > .btn {
+                width: 100%;
+                text-align: center;
+                padding: 10px;
+            }
+
+            /* 利用 Flex order 調整按鈕上下順序 */
+            .btn-book { order: 1; }
+            .btn-user { order: 2; }
+            .btn-admin { order: 3; }
+
+            /* 行事曆工具列優化 */
             .fc-header-toolbar {
                 flex-direction: column !important;
                 gap: 15px; 
@@ -102,13 +141,14 @@ session_start();
             .fc-header-toolbar .fc-toolbar-chunk:nth-child(3) { order: 3; } 
 
             .fc-toolbar-title {
-                font-size: 1.5rem !important;
+                font-size: 1.3rem !important;
                 text-align: center;
                 font-weight: bold;
             }
 
             .fc-button {
                 white-space: nowrap !important;
+                font-size: 0.9rem !important;
             }
         }
     </style>
@@ -119,27 +159,27 @@ session_start();
     
     <div class="sys-header d-flex justify-content-between align-items-end flex-wrap gap-3">
         <div>
-            <h2 class="sys-title">台中市召會 場地與車輛預約系統</h2>
+            <h2 class="sys-title">台中市召會<br class="mobile-break"><span class="system-name">場地與車輛預約系統</span></h2>
             <small class="text-muted mt-2 d-block">預約排程檢視</small>
         </div>
         
-        <div class="d-flex flex-wrap gap-2 align-items-center">
+        <div class="action-buttons">
             
-            <a href="admin.php" class="btn btn-outline-danger fw-bold px-3">
+            <a href="admin.php" class="btn btn-outline-danger fw-bold px-3 btn-admin">
                 後台管理
             </a>
 
             <?php if(isset($_SESSION['user_logged_in']) && $_SESSION['user_logged_in'] === true): ?>
-                <a href="my_bookings.php" class="btn btn-outline-primary fw-bold px-3" style="border-width: 2px;">
+                <a href="my_bookings.php" class="btn btn-outline-primary fw-bold px-3 btn-user" style="border-width: 2px;">
                     會員中心 (<?= htmlspecialchars($_SESSION['user_name']) ?>)
                 </a>
             <?php else: ?>
-                <a href="user_login.php" class="btn btn-outline-secondary fw-bold px-3">
+                <a href="user_login.php" class="btn btn-outline-secondary fw-bold px-3 btn-user">
                     常客登入 / 註冊 / 免註冊查詢
                 </a>
             <?php endif; ?>
 
-            <a href="book.php" class="btn btn-primary fw-bold px-3 shadow-sm">
+            <a href="book.php" class="btn btn-primary fw-bold px-3 shadow-sm btn-book">
                 ＋ 新增預約申請
             </a>
             
@@ -155,7 +195,6 @@ session_start();
     document.addEventListener('DOMContentLoaded', function() {
         var calendarEl = document.getElementById('calendar');
 
-        // 手機版預設開啟「月清單 (listMonth)」模式
         var isMobile = window.innerWidth < 768;
         var defaultView = isMobile ? 'listMonth' : 'dayGridMonth';
 
@@ -179,7 +218,6 @@ session_start();
             eventDisplay: 'block', 
             displayEventTime: false, 
 
-            // 啟用滑鼠懸停提示 (Tooltip) 功能
             eventDidMount: function(info) {
                 if (info.event.extendedProps.description) {
                     info.el.setAttribute('title', info.event.extendedProps.description);

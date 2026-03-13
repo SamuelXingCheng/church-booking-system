@@ -76,8 +76,11 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
     <style>
         body { background-color: #f4f6f9; color: #333333; font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif; padding-top: 40px; padding-bottom: 60px; }
         .sys-card { background: #ffffff; padding: 40px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); border: 1px solid #e0e0e0; max-width: 850px; margin: 0 auto; }
+        
         .sys-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #dee2e6; padding-bottom: 15px; margin-bottom: 30px; }
         .sys-title { color: #2c3e50; font-weight: bold; margin: 0; font-size: 1.5rem; }
+        .action-btns { display: flex; gap: 8px; }
+
         .section-title { color: #0056b3; font-weight: bold; font-size: 1.1rem; margin-top: 35px; margin-bottom: 20px; border-left: 4px solid #0056b3; padding-left: 12px; background-color: #f8f9fa; padding-top: 8px; padding-bottom: 8px; }
         .form-label { font-weight: 600; color: #495057; }
         .btn-primary { background-color: #0056b3; border-color: #004a99; }
@@ -87,6 +90,38 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
         #photo-preview { display: none; }
         
         .dynamic-section { display: none; padding: 15px; background-color: #f8f9fa; border: 1px solid #e9ecef; border-radius: 5px; margin-top: 15px; }
+
+        /* ========================================== */
+        /* 手機版專屬排版 (寬度小於 768px 生效) */
+        /* ========================================== */
+        @media (max-width: 768px) {
+            .sys-card { padding: 20px; }
+            
+            /* 強制讓標題與按鈕區塊垂直排列 */
+            .sys-header {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 15px;
+            }
+
+            .sys-title {
+                text-align: left;
+                font-size: 1.6rem;
+            }
+
+            /* 強制按鈕疊成一直行，並設定全寬 */
+            .action-btns {
+                flex-direction: column;
+                width: 100%;
+            }
+            
+            .action-btns > a {
+                width: 100%;
+                text-align: center;
+                padding: 10px;
+                font-size: 1rem;
+            }
+        }
     </style>
 </head>
 <body>
@@ -95,13 +130,13 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
     <div class="sys-card">
         <div class="sys-header">
             <h2 class="sys-title">新增預約申請</h2>
-            <div>
+            <div class="action-btns">
                 <?php if(isset($_SESSION['user_logged_in'])): ?>
-                    <a href="my_bookings.php" class="btn btn-outline-primary btn-sm me-2 fw-bold">會員中心</a>
+                    <a href="my_bookings.php" class="btn btn-outline-primary fw-bold">會員中心</a>
                 <?php else: ?>
-                    <a href="user_login.php" class="btn btn-outline-primary btn-sm me-2 fw-bold">常客登入</a>
+                    <a href="user_login.php" class="btn btn-outline-primary fw-bold">常客登入</a>
                 <?php endif; ?>
-                <a href="index.php" class="btn btn-outline-secondary btn-sm fw-bold">返回排程檢視</a>
+                <a href="index.php" class="btn btn-outline-secondary fw-bold">返回排程檢視</a>
             </div>
         </div>
 
@@ -324,7 +359,6 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     
-    // 【新增】處理循環預約選單的顯示與隱藏
     const isRecurringCheckbox = document.getElementById('is_recurring');
     const recurrenceSection = document.getElementById('recurrence-section');
     const recurrenceEndDateInput = document.getElementById('recurrence_end_date');
@@ -456,7 +490,6 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     <?php if (!$is_trusted): ?>
-    // 只有一般人員才會載入相機與簽名板的相關 JS
     const video = document.getElementById('camera-stream');
     const photoPreview = document.getElementById('photo-preview');
     const snapBtn = document.getElementById('snap-btn');
@@ -533,7 +566,6 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     <?php endif; ?>
 
-    // 送出表單前的終極防呆檢測
     document.getElementById('bookingForm').addEventListener('submit', function(e) {
         const selfieValue = document.getElementById('selfie_data').value;
         const signatureValue = document.getElementById('signature_data').value;
