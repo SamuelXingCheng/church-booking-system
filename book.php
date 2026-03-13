@@ -191,14 +191,29 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
                 <div class="col-12 mt-3 mb-2">
                     <div class="form-check form-switch p-3 bg-light border rounded">
                         <input class="form-check-input ms-1" type="checkbox" id="is_recurring" name="is_recurring" value="1" style="transform: scale(1.3);">
-                        <label class="form-check-label fw-bold text-primary ms-3" for="is_recurring">啟用每週循環預約 (每週固定時段)</label>
+                        <label class="form-check-label fw-bold text-primary ms-3" for="is_recurring">啟用循環預約 (固定時段)</label>
                         
                         <div id="recurrence-section" class="mt-3" style="display: none;">
-                            <label class="form-label fw-bold text-dark">循環結束日期 <span class="text-danger">*</span></label>
-                            <input type="date" class="form-control" name="recurrence_end_date" id="recurrence_end_date" style="max-width: 300px;">
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-6">
+                                    <label class="form-label fw-bold text-dark mb-1">循環頻率 <span class="text-danger">*</span></label>
+                                    <select class="form-select" name="recurrence_type" id="recurrence_type">
+                                        <option value="weekly">每週循環 (與首日同星期)</option>
+                                        <option value="monthly_1st">每月第一週 (與首日同星期)</option>
+                                        <option value="monthly_2nd">每月第二週 (與首日同星期)</option>
+                                        <option value="monthly_3rd">每月第三週 (與首日同星期)</option>
+                                        <option value="monthly_4th">每月第四週 (與首日同星期)</option>
+                                        <option value="monthly_last">每月最後一週 (與首日同星期)</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-bold text-dark mb-1">循環結束日期 <span class="text-danger">*</span></label>
+                                    <input type="date" class="form-control" name="recurrence_end_date" id="recurrence_end_date">
+                                </div>
+                            </div>
                             <div class="form-text mt-2 text-muted">
-                                系統將依據您的「開始時間」，每週自動推算並產生預約單，直到此日期為止。<br>
-                                (為保障資源公平性，單次循環設定最長限制為 6 個月，即 26 週)
+                                系統將以您的「首筆開始時間」為基準，自動推算未來的預約，直到結束日期為止。<br>
+                                (為保障資源公平性，每週循環至多推算 26 次，每月循環至多推算 12 次)
                             </div>
                         </div>
                     </div>

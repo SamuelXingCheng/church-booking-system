@@ -26,6 +26,7 @@ $usage_type = trim($_POST['usage_type'] ?? 'official');
 
 // 循環設定
 $is_recurring = isset($_POST['is_recurring']) ? 1 : 0;
+$recurrence_type = $_POST['recurrence_type'] ?? 'weekly';
 $recurrence_end_date = trim($_POST['recurrence_end_date'] ?? '');
 
 $destination = trim($_POST['destination'] ?? '');
@@ -61,11 +62,18 @@ if (strtotime($end_time) <= strtotime($start_time)) {
 }
 
 // ==========================================
-// 2. 處理循環預約陣列
+// 2. 智慧處理循環預約陣列
 // ==========================================
 $booking_instances = [];
 $start_ts = strtotime($start_time);
 $end_ts = strtotime($end_time);
+$duration = $end_ts - $start_ts;
+
+// 首筆訂單必定建立
+$booking_instances[] = [
+    'start' => $start_time,
+    'end'   => $end_time
+];
 
 if ($is_recurring && !empty($recurrence_end_date)) {
     $rec_end_ts = strtotime($recurrence_end_date . ' 23:59:59');
@@ -73,26 +81,52 @@ if ($is_recurring && !empty($recurrence_end_date)) {
         returnWithError("循環結束日期必須晚於首次借用日期。");
     }
     
-    // 生成時間陣列，為避免異常，最高限制 26 週 (約半年)
-    $weeks_count = 0;
-    $current_start = $start_ts;
-    $current_end = $end_ts;
-    
-    while ($current_start <= $rec_end_ts && $weeks_count < 26) {
-        $booking_instances[] = [
-            'start' => date('Y-m-d H:i:s', $current_start),
-            'end'   => date('Y-m-d H:i:s', $current_end)
+    if ($recurrence_type === 'weekly') {
+        // 【每週循環】
+        $current_start = strtotime('+1 week', $start_ts);
+        $loop_count = 1;
+        while ($current_start <= $rec_end_ts && $loop_count < 26) {
+            $booking_instances[] = [
+                'start' => date('Y-m-d H:i:s', $current_start),
+                'end'   => date('Y-m-d H:i:s', $current_start + $duration)
+            ];
+            $current_start = strtotime('+1 week', $current_start);
+            $loop_count++;
+        }
+    } else {
+        // 【每月特定週循環】
+        $dow = date('l', $start_ts); // 取得星期幾 (如 Sunday)
+        $time_str = date('H:i:s', $start_ts);
+        
+        // 對應 PHP strtotime 指令
+        $ordinal_map = [
+            'monthly_1st' => 'first',
+            'monthly_2nd' => 'second',
+            'monthly_3rd' => 'third',
+            'monthly_4th' => 'fourth',
+            'monthly_last' => 'last'
         ];
-        $current_start = strtotime('+1 week', $current_start);
-        $current_end   = strtotime('+1 week', $current_end);
-        $weeks_count++;
+        $ordinal = $ordinal_map[$recurrence_type] ?? 'first';
+        
+        $months_count = 1; 
+        while ($months_count <= 12) { // 限制最多產生往後 12 個月
+            $target_ym = date('Y-m', strtotime("+$months_count months", $start_ts));
+            // 指令範例："first Sunday of 2026-04 14:30:00"
+            $next_start_ts = strtotime("$ordinal $dow of $target_ym $time_str");
+            
+            if ($next_start_ts > $rec_end_ts) {
+                break;
+            }
+            
+            if ($next_start_ts > $start_ts) { 
+                $booking_instances[] = [
+                    'start' => date('Y-m-d H:i:s', $next_start_ts),
+                    'end'   => date('Y-m-d H:i:s', $next_start_ts + $duration)
+                ];
+            }
+            $months_count++;
+        }
     }
-} else {
-    // 單次預約
-    $booking_instances[] = [
-        'start' => $start_time,
-        'end'   => $end_time
-    ];
 }
 
 try {
@@ -115,7 +149,7 @@ try {
         
         if ($stmt->fetchColumn() > 0) {
             $conflict_date = date('Y/m/d (D)', strtotime($instance['start']));
-            returnWithError("時段衝突：您欲預約的 {$conflict_date} 時段已被他人預約。\n請調整時間，或改為單次預約。");
+            returnWithError("時段衝突：您欲預約的「{$conflict_date}」已被他人預約。\n請調整循環時間，或改為單次預約。");
         }
     }
 
@@ -156,7 +190,7 @@ try {
     // ==========================================
     // 5. 批次寫入資料庫
     // ==========================================
-    $approval_token = bin2hex(random_bytes(16)); // 所有循環單共用同一個憑證
+    $approval_token = bin2hex(random_bytes(16)); 
     
     $insert_sql = "INSERT INTO bookings (
                        resource_id, applicant_name, start_time, end_time, purpose, usage_type, status, approval_token, 
