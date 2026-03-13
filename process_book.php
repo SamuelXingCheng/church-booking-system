@@ -24,7 +24,10 @@ $end_time_raw = $_POST['end_time'] ?? '';
 $purpose = trim($_POST['purpose'] ?? '');
 $usage_type = trim($_POST['usage_type'] ?? 'official');
 
-// 車輛與場地資料
+// 循環設定
+$is_recurring = isset($_POST['is_recurring']) ? 1 : 0;
+$recurrence_end_date = trim($_POST['recurrence_end_date'] ?? '');
+
 $destination = trim($_POST['destination'] ?? '');
 $driver_name = trim($_POST['driver_name'] ?? '');
 $driver_id_number = trim($_POST['driver_id_number'] ?? '');
@@ -40,10 +43,9 @@ if (!empty($equipment_personnel)) {
 $selfie_data = $_POST['selfie_data'] ?? '';
 $signature_data = $_POST['signature_data'] ?? '';
 
-// 【核心修正】直接從後端 Session 判斷是否為信任人員，最安全且不會被快取干擾！
 $is_trusted = $_SESSION['is_trusted'] ?? false;
+$is_trusted_submission = ($selfie_data === 'TRUSTED' && $signature_data === 'TRUSTED');
 
-// 時間轉換
 $start_time = str_replace('T', ' ', $start_time_raw) . ':00';
 $end_time = str_replace('T', ' ', $end_time_raw) . ':00';
 
@@ -51,47 +53,84 @@ $end_time = str_replace('T', ' ', $end_time_raw) . ':00';
 if (!$resource_id || !$start_time || !$end_time) {
     returnWithError("資料不完整，請確認所有必填欄位。");
 }
-
-// 只有非信任人員才需要強制檢查照片與簽名
 if (!$is_trusted && (empty($selfie_data) || empty($signature_data))) {
     returnWithError("資料不完整：一般申請需完成影像擷取與電子簽名。");
 }
-
 if (strtotime($end_time) <= strtotime($start_time)) {
     returnWithError("結束時間必須晚於開始時間，請重新選擇。");
 }
 
+// ==========================================
+// 2. 處理循環預約陣列
+// ==========================================
+$booking_instances = [];
+$start_ts = strtotime($start_time);
+$end_ts = strtotime($end_time);
+
+if ($is_recurring && !empty($recurrence_end_date)) {
+    $rec_end_ts = strtotime($recurrence_end_date . ' 23:59:59');
+    if ($rec_end_ts <= $start_ts) {
+        returnWithError("循環結束日期必須晚於首次借用日期。");
+    }
+    
+    // 生成時間陣列，為避免異常，最高限制 26 週 (約半年)
+    $weeks_count = 0;
+    $current_start = $start_ts;
+    $current_end = $end_ts;
+    
+    while ($current_start <= $rec_end_ts && $weeks_count < 26) {
+        $booking_instances[] = [
+            'start' => date('Y-m-d H:i:s', $current_start),
+            'end'   => date('Y-m-d H:i:s', $current_end)
+        ];
+        $current_start = strtotime('+1 week', $current_start);
+        $current_end   = strtotime('+1 week', $current_end);
+        $weeks_count++;
+    }
+} else {
+    // 單次預約
+    $booking_instances[] = [
+        'start' => $start_time,
+        'end'   => $end_time
+    ];
+}
+
 try {
-    // 2. 防衝突機制
+    // ==========================================
+    // 3. 批次防衝突機制檢查
+    // ==========================================
     $check_sql = "SELECT COUNT(*) FROM bookings 
                   WHERE resource_id = :resource_id 
                   AND status NOT IN ('rejected', 'cancelled')
                   AND start_time < :end_time 
                   AND end_time > :start_time";
-                  
     $stmt = $pdo->prepare($check_sql);
-    $stmt->execute([
-        ':resource_id' => $resource_id,
-        ':end_time' => $end_time,
-        ':start_time' => $start_time
-    ]);
     
-    if ($stmt->fetchColumn() > 0) {
-        returnWithError("時段衝突：您選擇的時段已被預約或正在審核中，請選擇其他空檔。");
+    foreach ($booking_instances as $instance) {
+        $stmt->execute([
+            ':resource_id' => $resource_id,
+            ':end_time'    => $instance['end'],
+            ':start_time'  => $instance['start']
+        ]);
+        
+        if ($stmt->fetchColumn() > 0) {
+            $conflict_date = date('Y/m/d (D)', strtotime($instance['start']));
+            returnWithError("時段衝突：您欲預約的 {$conflict_date} 時段已被他人預約。\n請調整時間，或改為單次預約。");
+        }
     }
 
-    // 3. 影像存檔與狀態設定
+    // ==========================================
+    // 4. 影像存檔與狀態設定
+    // ==========================================
     $applicant_selfie_path = '';
     $applicant_signature_path = '';
-    $booking_status = 'awaiting_signature'; // 一般人員預設狀態：待負責人簽核
+    $booking_status = 'awaiting_signature'; 
 
     if ($is_trusted) {
-        // 【核心修正】內部人員：免存檔，並且「直接核准」！
         $applicant_selfie_path = 'TRUSTED_INTERNAL_USER';
         $applicant_signature_path = 'TRUSTED_INTERNAL_USER';
         $booking_status = 'approved'; 
     } else {
-        // 一般使用者：執行正常 base64 解碼與存檔
         $selfie_dir = __DIR__ . '/uploads/selfies/';
         $signature_dir = __DIR__ . '/uploads/signatures/';
         if (!is_dir($selfie_dir)) mkdir($selfie_dir, 0777, true);
@@ -114,9 +153,11 @@ try {
         }
     }
 
-    // 4. 寫入資料庫
-    $approval_token = bin2hex(random_bytes(16)); 
-
+    // ==========================================
+    // 5. 批次寫入資料庫
+    // ==========================================
+    $approval_token = bin2hex(random_bytes(16)); // 所有循環單共用同一個憑證
+    
     $insert_sql = "INSERT INTO bookings (
                        resource_id, applicant_name, start_time, end_time, purpose, usage_type, status, approval_token, 
                        applicant_signature_path, applicant_selfie_path,
@@ -128,30 +169,32 @@ try {
                        :phone, :district, :destination, :driver_name, :driver_id_number, :driver_phone,
                        :attendee_count, :equipment_reqs
                    )";
-                   
     $insert_stmt = $pdo->prepare($insert_sql);
-    $insert_stmt->execute([
-        ':resource_id' => $resource_id,
-        ':applicant_name' => $applicant_name,
-        ':start_time' => $start_time,
-        ':end_time' => $end_time,
-        ':purpose' => $purpose,
-        ':usage_type' => $usage_type,
-        ':status' => $booking_status, // 動態寫入狀態
-        ':approval_token' => $approval_token,
-        ':applicant_signature_path' => $applicant_signature_path,
-        ':applicant_selfie_path' => $applicant_selfie_path,
-        ':phone' => $phone,
-        ':district' => $district,
-        ':destination' => $destination,
-        ':driver_name' => $driver_name,
-        ':driver_id_number' => $driver_id_number,
-        ':driver_phone' => $driver_phone,
-        ':attendee_count' => $attendee_count,
-        ':equipment_reqs' => $equipment_reqs
-    ]);
+    
+    foreach ($booking_instances as $instance) {
+        $insert_stmt->execute([
+            ':resource_id' => $resource_id,
+            ':applicant_name' => $applicant_name,
+            ':start_time' => $instance['start'],
+            ':end_time' => $instance['end'],
+            ':purpose' => $purpose,
+            ':usage_type' => $usage_type,
+            ':status' => $booking_status,
+            ':approval_token' => $approval_token,
+            ':applicant_signature_path' => $applicant_signature_path,
+            ':applicant_selfie_path' => $applicant_selfie_path,
+            ':phone' => $phone,
+            ':district' => $district,
+            ':destination' => $destination,
+            ':driver_name' => $driver_name,
+            ':driver_id_number' => $driver_id_number,
+            ':driver_phone' => $driver_phone,
+            ':attendee_count' => $attendee_count,
+            ':equipment_reqs' => $equipment_reqs
+        ]);
+    }
 
-    // 5. 組合前端簽核網址
+    // 6. 輸出成功畫面
     $protocol = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http";
     $host = $_SERVER['HTTP_HOST'];
     $uri = rtrim(dirname($_SERVER['PHP_SELF']), '/\\');
@@ -166,30 +209,28 @@ try {
     <title>申請完成 - 台中市召會</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
-        body { background-color: #f4f6f9; font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; }
+        body { background-color: #f4f6f9; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; }
         .success-card { background: #ffffff; padding: 40px 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); border: 1px solid #e0e0e0; width: 100%; max-width: 500px; text-align: center; }
         .success-title { color: #198754; font-weight: bold; font-size: 1.5rem; margin-bottom: 20px; }
         .instruction-text { color: #555555; font-size: 0.95rem; margin-bottom: 30px; line-height: 1.6; text-align: left; }
-        .link-input-group { margin-bottom: 30px; }
     </style>
 </head>
 <body>
 
     <div class="success-card">
         <?php if ($is_trusted): ?>
-            <h2 class="success-title">快速借用成功！</h2>
+            <h2 class="success-title">預約成功</h2>
             <div class="instruction-text text-center">
-                系統已確認您的內部權限，此筆預約 <strong>已自動核准</strong>，並同步顯示於首頁行事曆。<br><br>
-                <span class="text-muted">無需負責人與總執事室審核，您可以隨時至會員中心查看。</span>
+                系統已確認您的內部權限，本次申請 (含循環設定共 <?= count($booking_instances) ?> 筆) <strong>已自動核准</strong>，並同步顯示於首頁行事曆。
             </div>
             <div class="d-grid mt-4">
-                <a href="my_bookings.php" class="btn btn-primary fw-bold mb-2">前往會員中心</a>
+                <a href="my_bookings.php" class="btn btn-primary fw-bold mb-2">前往會員中心檢視</a>
                 <a href="index.php" class="btn btn-outline-secondary fw-bold">返回排程檢視</a>
             </div>
         <?php else: ?>
             <h2 class="success-title">第一階段申請已完成</h2>
             <div class="instruction-text mb-3">
-                預約資料已寫入系統。請務必複製下方「專屬簽核連結」，傳送給您的 <strong>大區負責弟兄 / 專項聯絡人</strong>。<br>
+                預約資料 (共 <?= count($booking_instances) ?> 筆) 已寫入系統。請務必複製下方「專屬簽核連結」，傳送給您的 <strong>大區負責弟兄 / 專項聯絡人</strong>。<br>
                 <span class="text-danger fw-bold small">注意：負責人完成電子簽章前，此申請將不會進入總執事室審核。</span>
             </div>
 
@@ -213,17 +254,15 @@ try {
         <?php endif; ?>
     </div>
 
-    <?php if (!$is_trusted): ?>
+    <?php if (!$is_trusted_submission): ?>
     <script>
         function copyLink() {
             var copyText = document.getElementById("approvalLink");
             copyText.select();
-            copyText.setSelectionRange(0, 99999);
             if (navigator.clipboard && window.isSecureContext) {
                 navigator.clipboard.writeText(copyText.value).then(successFeedback);
             } else {
-                try { document.execCommand('copy'); successFeedback(); } 
-                catch (err) { alert("複製失敗，請手動選取文字進行複製。"); }
+                try { document.execCommand('copy'); successFeedback(); } catch (err) {}
             }
             function successFeedback() {
                 var btn = document.querySelector('.btn-primary');

@@ -152,6 +152,22 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
                     <label class="form-label">結束時間 <span class="text-danger">*</span></label>
                     <input type="datetime-local" class="form-control" name="end_time" value="<?= htmlspecialchars($def_end_time) ?>" required>
                 </div>
+
+                <div class="col-12 mt-3 mb-2">
+                    <div class="form-check form-switch p-3 bg-light border rounded">
+                        <input class="form-check-input ms-1" type="checkbox" id="is_recurring" name="is_recurring" value="1" style="transform: scale(1.3);">
+                        <label class="form-check-label fw-bold text-primary ms-3" for="is_recurring">啟用每週循環預約 (每週固定時段)</label>
+                        
+                        <div id="recurrence-section" class="mt-3" style="display: none;">
+                            <label class="form-label fw-bold text-dark">循環結束日期 <span class="text-danger">*</span></label>
+                            <input type="date" class="form-control" name="recurrence_end_date" id="recurrence_end_date" style="max-width: 300px;">
+                            <div class="form-text mt-2 text-muted">
+                                系統將依據您的「開始時間」，每週自動推算並產生預約單，直到此日期為止。<br>
+                                (為保障資源公平性，單次循環設定最長限制為 6 個月，即 26 週)
+                            </div>
+                        </div>
+                    </div>
+                </div>
                 <div class="col-12">
                     <label class="form-label">使用事由 / 活動名稱 <span class="text-danger">*</span></label>
                     <input type="text" class="form-control" name="purpose" value="<?= htmlspecialchars($def_purpose) ?>" required>
@@ -308,6 +324,23 @@ if (empty($def_equipment) && !empty($clone['equipment_reqs'])) {
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     
+    // 【新增】處理循環預約選單的顯示與隱藏
+    const isRecurringCheckbox = document.getElementById('is_recurring');
+    const recurrenceSection = document.getElementById('recurrence-section');
+    const recurrenceEndDateInput = document.getElementById('recurrence_end_date');
+
+    if (isRecurringCheckbox) {
+        isRecurringCheckbox.addEventListener('change', function() {
+            if (this.checked) {
+                recurrenceSection.style.display = 'block';
+                recurrenceEndDateInput.setAttribute('required', 'required');
+            } else {
+                recurrenceSection.style.display = 'none';
+                recurrenceEndDateInput.removeAttribute('required');
+            }
+        });
+    }
+
     const resourceSelect = document.getElementById('resource_id');
     const usageTypeSelect = document.getElementById('usage_type');
     const vehicleSection = document.getElementById('vehicle-section');
