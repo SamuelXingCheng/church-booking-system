@@ -10,12 +10,13 @@ if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== tru
 require_once 'includes/db.php';
 
 // ==========================================
-// 1. 接收與處理篩選條件 (GET 參數)
+// 1. 接收與處理篩選與排序條件 (GET 參數)
 // ==========================================
 $filter_start_date = $_GET['start_date'] ?? '';
 $filter_end_date   = $_GET['end_date'] ?? '';
 $filter_type       = $_GET['resource_type'] ?? '';
 $filter_status     = $_GET['status'] ?? '';
+$filter_sort       = $_GET['sort_by'] ?? 'default'; // 新增排序參數
 
 try {
     $sql = "SELECT b.*, r.name AS resource_name, r.type AS resource_type 
@@ -45,13 +46,25 @@ try {
         $params[':status'] = $filter_status;
     }
 
-    $sql .= " ORDER BY 
-              CASE 
-                WHEN b.status = 'awaiting_signature' THEN 1
-                WHEN b.status = 'pending' THEN 2
-                ELSE 3 
-              END,
-              b.start_time DESC, b.id DESC";
+    // 動態決定排序方式
+    if ($filter_sort === 'start_desc') {
+        $sql .= " ORDER BY b.start_time DESC, b.id DESC";
+    } elseif ($filter_sort === 'start_asc') {
+        $sql .= " ORDER BY b.start_time ASC, b.id ASC";
+    } elseif ($filter_sort === 'id_desc') {
+        $sql .= " ORDER BY b.id DESC";
+    } elseif ($filter_sort === 'id_asc') {
+        $sql .= " ORDER BY b.id ASC";
+    } else {
+        // 預設排序：待處理的在最前面，再來是時間由近到遠，最後依編號
+        $sql .= " ORDER BY 
+                  CASE 
+                    WHEN b.status = 'awaiting_signature' THEN 1
+                    WHEN b.status = 'pending' THEN 2
+                    ELSE 3 
+                  END,
+                  b.start_time DESC, b.id DESC";
+    }
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
@@ -81,7 +94,7 @@ $status_map = [
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <style>
-        body { background-color: #f4f6f9; color: #333333; font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif; padding-top: 40px; padding-bottom: 60px; }
+        body { background-color: #f4f6f9; color: #333333; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; padding-top: 40px; padding-bottom: 60px; }
         .sys-container { background: #ffffff; padding: 30px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); border: 1px solid #e0e0e0; max-width: 1400px; margin: 0 auto; }
         .sys-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0056b3; padding-bottom: 15px; margin-bottom: 25px; flex-wrap: wrap; gap: 10px; }
         .sys-title { color: #0056b3; font-weight: bold; margin: 0; font-size: 1.5rem; }
@@ -126,7 +139,7 @@ $status_map = [
                     <label class="form-label fw-bold text-muted small mb-1">結束日期</label>
                     <input type="date" class="form-control form-control-sm" name="end_date" value="<?= htmlspecialchars($filter_end_date) ?>">
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="form-label fw-bold text-muted small mb-1">借用項目</label>
                     <select class="form-select form-select-sm" name="resource_type">
                         <option value="">全部顯示</option>
@@ -134,7 +147,7 @@ $status_map = [
                         <option value="vehicle" <?= $filter_type === 'vehicle' ? 'selected' : '' ?>>僅看車輛</option>
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="form-label fw-bold text-muted small mb-1">審核狀態</label>
                     <select class="form-select form-select-sm" name="status">
                         <option value="">全部顯示</option>
@@ -145,8 +158,20 @@ $status_map = [
                         <option value="cancelled" <?= $filter_status === 'cancelled' ? 'selected' : '' ?>>已取消</option>
                     </select>
                 </div>
+                
+                <div class="col-md-2">
+                    <label class="form-label fw-bold text-muted small mb-1">排序方式</label>
+                    <select class="form-select form-select-sm" name="sort_by">
+                        <option value="default" <?= $filter_sort === 'default' ? 'selected' : '' ?>>預設 (待處理優先)</option>
+                        <option value="id_desc" <?= $filter_sort === 'id_desc' ? 'selected' : '' ?>>申請順序 (最新到最舊)</option>
+                        <option value="id_asc" <?= $filter_sort === 'id_asc' ? 'selected' : '' ?>>申請順序 (最舊到最新)</option>
+                        <option value="start_desc" <?= $filter_sort === 'start_desc' ? 'selected' : '' ?>>使用時間 (由近到遠)</option>
+                        <option value="start_asc" <?= $filter_sort === 'start_asc' ? 'selected' : '' ?>>使用時間 (由遠到近)</option>
+                    </select>
+                </div>
+
                 <div class="col-md-2 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary btn-sm fw-bold flex-grow-1">套用</button>
+                    <button type="submit" class="btn btn-primary btn-sm fw-bold flex-grow-1">套用篩選</button>
                     <a href="admin.php" class="btn btn-outline-secondary btn-sm fw-bold">清除</a>
                 </div>
             </form>
@@ -450,7 +475,6 @@ function submitBatch(actionType) {
 
     const actionText = actionType === 'batch_approve' ? '核准' : '永久刪除';
     if (confirm(`確定要批次 ${actionText} 這 ${selected.length} 筆訂單嗎？\n(注意：刪除操作無法復原)`)) {
-        // 將所選的 ID 轉成逗號分隔的字串，丟給隱藏的表單
         const ids = Array.from(selected).map(cb => cb.value).join(',');
         document.getElementById('batchAction').value = actionType;
         document.getElementById('batchIds').value = ids;
@@ -466,7 +490,6 @@ function batchPrint() {
         return;
     }
 
-    // 將所有勾選的 ID 串接成逗號分隔字串，並開啟新分頁
     const ids = Array.from(selected).map(cb => cb.value).join(',');
     window.open(`print_batch.php?ids=${ids}`, '_blank');
 }
