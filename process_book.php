@@ -188,14 +188,23 @@ try {
             </div>
         <?php else: ?>
             <h2 class="success-title">第一階段申請已完成</h2>
-            <div class="instruction-text">
-                預約資料已寫入系統。請務必複製下方「專屬簽核連結」，傳送給您的 <strong>大區負責弟兄 / 專項聯絡人</strong>。<br><br>
-                <span class="text-danger fw-bold">注意：負責人完成電子簽章前，此申請將不會進入總執事室審核。</span>
+            <div class="instruction-text mb-3">
+                預約資料已寫入系統。請務必複製下方「專屬簽核連結」，傳送給您的 <strong>大區負責弟兄 / 專項聯絡人</strong>。<br>
+                <span class="text-danger fw-bold small">注意：負責人完成電子簽章前，此申請將不會進入總執事室審核。</span>
             </div>
 
-            <div class="input-group link-input-group">
+            <div class="input-group mb-4">
                 <input type="text" id="approvalLink" class="form-control" value="<?= htmlspecialchars($sign_link) ?>" readonly>
                 <button class="btn btn-primary fw-bold" type="button" onclick="copyLink()">複製連結</button>
+            </div>
+
+            <div class="p-3 bg-light border rounded mb-4 text-start">
+                <label class="fw-bold text-dark mb-2" style="font-size: 1.05rem;">申請人即為負責人 (本人送件)</label>
+                <div class="text-muted small mb-3">若您本身具備大區負責或專項聯絡人身分，可略過轉傳簽核步驟，直接將表單送交總執事室審核。</div>
+                <form action="self_approve.php" method="POST" class="m-0">
+                    <input type="hidden" name="token" value="<?= htmlspecialchars($approval_token) ?>">
+                    <button type="submit" class="btn btn-outline-success fw-bold w-100" onclick="return confirm('確認您具備負責人身分，並直接將此單送交審核？');">確認身分並送出審核</button>
+                </form>
             </div>
 
             <div class="d-grid">

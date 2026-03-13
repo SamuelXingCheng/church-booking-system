@@ -8,6 +8,14 @@ if (!isset($_SESSION['user_logged_in']) || $_SESSION['user_logged_in'] !== true)
 
 require_once 'includes/db.php';
 
+// 【新增】每次進入頁面都即時向資料庫同步最新的權限狀態，避免暫存不同步
+$check_trust_stmt = $pdo->prepare("SELECT is_trusted FROM members WHERE phone = ?");
+$check_trust_stmt->execute([$_SESSION['user_phone']]);
+$current_user = $check_trust_stmt->fetch();
+if ($current_user) {
+    $_SESSION['is_trusted'] = (bool)$current_user['is_trusted'];
+}
+
 // ==========================================
 // 處理「內部人員開通碼」邏輯
 // ==========================================

@@ -3,6 +3,16 @@
 session_start();
 require_once 'includes/db.php';
 
+// 【新增】即時向資料庫同步最新的權限狀態
+if (isset($_SESSION['user_phone'])) {
+    $check_trust_stmt = $pdo->prepare("SELECT is_trusted FROM members WHERE phone = ?");
+    $check_trust_stmt->execute([$_SESSION['user_phone']]);
+    $current_user = $check_trust_stmt->fetch();
+    if ($current_user) {
+        $_SESSION['is_trusted'] = (bool)$current_user['is_trusted'];
+    }
+}
+
 try {
     $stmt = $pdo->query("SELECT id, name, type, capacity FROM resources WHERE is_active = 1 ORDER BY type DESC, name ASC");
     $resources = $stmt->fetchAll();

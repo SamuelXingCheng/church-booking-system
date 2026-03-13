@@ -229,6 +229,8 @@ $status_map = [
                                                     <div class="section-label text-center mt-0">負責人存證</div>
                                                     <?php if ($b['status'] == 'awaiting_signature'): ?>
                                                         <div class="text-muted mt-5">尚未完成簽核</div>
+                                                    <?php elseif ($b['responsible_selfie_path'] === 'SELF_APPROVED'): ?>
+                                                        <div class="alert alert-secondary py-2 small fw-bold mt-4 border">申請人即為負責人<br>(本人直接送交審核)</div>
                                                     <?php else: ?>
                                                         <?php if($b['responsible_selfie_path']): ?><img src="<?= $b['responsible_selfie_path'] ?>" class="img-preview mb-2"><?php endif; ?>
                                                         <?php if($b['responsible_signature_path']): ?><img src="<?= $b['responsible_signature_path'] ?>" class="img-preview bg-light"><?php endif; ?>
