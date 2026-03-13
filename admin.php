@@ -152,12 +152,23 @@ $status_map = [
             </form>
         </div>
 
-        <h5 class="fw-bold mb-3">訂單列表 <span class="badge bg-secondary ms-2"><?= count($bookings) ?> 筆</span></h5>
+        <div class="d-flex justify-content-between align-items-end mb-3">
+            <h5 class="fw-bold mb-0">訂單列表 <span class="badge bg-secondary ms-2"><?= count($bookings) ?> 筆</span></h5>
+            
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-success btn-sm fw-bold" onclick="submitBatch('batch_approve')">批次核准</button>
+                <button type="button" class="btn btn-outline-dark btn-sm fw-bold" onclick="batchPrint()">批次列印</button>
+                <button type="button" class="btn btn-outline-danger btn-sm fw-bold" onclick="submitBatch('batch_delete')">批次刪除</button>
+            </div>
+        </div>
 
         <div class="table-responsive">
             <table class="table table-hover table-bordered align-middle" style="font-size: 0.95rem;">
                 <thead>
                     <tr>
+                        <th class="text-center" style="width: 40px;">
+                            <input type="checkbox" class="form-check-input" id="selectAll" style="transform: scale(1.2);">
+                        </th>
                         <th>編號</th>
                         <th>狀態</th>
                         <th>借用項目</th>
@@ -168,10 +179,13 @@ $status_map = [
                 </thead>
                 <tbody>
                     <?php if (empty($bookings)): ?>
-                        <tr><td colspan="6" class="text-center text-muted py-4">目前查無任何申請紀錄</td></tr>
+                        <tr><td colspan="7" class="text-center text-muted py-4">目前查無任何申請紀錄</td></tr>
                     <?php else: ?>
                         <?php foreach ($bookings as $b): ?>
                             <tr class="<?= $b['status'] == 'cancelled' ? 'opacity-50 bg-light' : '' ?>">
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input row-checkbox" value="<?= $b['id'] ?>" style="transform: scale(1.2);">
+                                </td>
                                 <td class="fw-bold text-muted">#<?= $b['id'] ?></td>
                                 <td>
                                     <span class="badge <?= $status_map[$b['status']]['class'] ?>">
@@ -188,7 +202,7 @@ $status_map = [
                                     <div class="action-btns">
                                         <button type="button" class="btn btn-sm btn-primary fw-bold" data-bs-toggle="modal" data-bs-target="#modal-<?= $b['id'] ?>">明細 / 審核</button>
                                         <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-bs-toggle="modal" data-bs-target="#editModal-<?= $b['id'] ?>">編輯</button>
-                                        <form action="admin_action.php" method="POST" class="m-0">
+                                        <form action="admin_action.php" method="POST" class="m-0 d-inline">
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="booking_id" value="<?= $b['id'] ?>">
                                             <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('警告：確定要徹底刪除 #<?= $b['id'] ?> 嗎？此操作無法復原。');">刪除</button>
@@ -337,6 +351,11 @@ $status_map = [
     </div>
 </div>
 
+<form id="batchForm" action="admin_action.php" method="POST" style="display: none;">
+    <input type="hidden" name="action" id="batchAction" value="">
+    <input type="hidden" name="booking_ids_string" id="batchIds" value="">
+</form>
+
 <div class="modal fade" id="addBookingModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
@@ -407,6 +426,51 @@ $status_map = [
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // 全選/取消全選邏輯
+    const selectAllCb = document.getElementById('selectAll');
+    const rowCbs = document.querySelectorAll('.row-checkbox');
+
+    selectAllCb.addEventListener('change', function() {
+        rowCbs.forEach(cb => {
+            cb.checked = selectAllCb.checked;
+        });
+    });
+});
+
+// 處理批次核准/刪除
+function submitBatch(actionType) {
+    const selected = document.querySelectorAll('.row-checkbox:checked');
+    if (selected.length === 0) {
+        alert('系統提示：請至少勾選一筆訂單。');
+        return;
+    }
+
+    const actionText = actionType === 'batch_approve' ? '核准' : '永久刪除';
+    if (confirm(`確定要批次 ${actionText} 這 ${selected.length} 筆訂單嗎？\n(注意：刪除操作無法復原)`)) {
+        // 將所選的 ID 轉成逗號分隔的字串，丟給隱藏的表單
+        const ids = Array.from(selected).map(cb => cb.value).join(',');
+        document.getElementById('batchAction').value = actionType;
+        document.getElementById('batchIds').value = ids;
+        document.getElementById('batchForm').submit();
+    }
+}
+
+// 處理批次列印
+function batchPrint() {
+    const selected = document.querySelectorAll('.row-checkbox:checked');
+    if (selected.length === 0) {
+        alert('系統提示：請至少勾選一筆訂單以進行列印。');
+        return;
+    }
+
+    // 將所有勾選的 ID 串接成逗號分隔字串，並開啟新分頁
+    const ids = Array.from(selected).map(cb => cb.value).join(',');
+    window.open(`print_batch.php?ids=${ids}`, '_blank');
+}
+</script>
 
 </body>
 </html>
