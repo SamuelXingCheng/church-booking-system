@@ -202,6 +202,7 @@ $status_map = [
                         <th>借用項目</th>
                         <th>申請人</th>
                         <th>使用時間</th>
+                        <th>使用事由</th>
                         <th>操作</th>
                     </tr>
                 </thead>
@@ -226,6 +227,11 @@ $status_map = [
                                 </td>
                                 <td><?= htmlspecialchars($b['applicant_name']) ?><br><small class="text-muted"><?= htmlspecialchars($b['district']) ?></small></td>
                                 <td><small>起：<?= date('Y-m-d H:i', strtotime($b['start_time'])) ?><br>迄：<?= date('Y-m-d H:i', strtotime($b['end_time'])) ?></small></td>
+                                <td style="max-width: 250px;">
+                                    <div class="text-truncate" title="<?= htmlspecialchars($b['purpose']) ?>">
+                                        <?= htmlspecialchars($b['purpose']) ?>
+                                    </div>
+                                </td>
                                 <td>
                                     <div class="action-btns">
                                         <button type="button" class="btn btn-sm btn-primary fw-bold" data-bs-toggle="modal" data-bs-target="#modal-<?= $b['id'] ?>">明細 / 審核</button>
