@@ -116,6 +116,9 @@ $status_map = [
                 <button class="btn btn-success btn-sm fw-bold" data-bs-toggle="modal" data-bs-target="#addBookingModal">+ 手動建單</button>
                 <a href="admin_members.php" class="btn btn-warning btn-sm fw-bold text-dark">內部人員管理</a>
                 <a href="admin_resources.php" class="btn btn-info text-white btn-sm fw-bold">資源管理</a>
+                <a href="excel_converter.php" class="btn btn-primary btn-sm fw-bold">Excel 轉換工具</a>
+                <a href="import.php" class="btn btn-secondary btn-sm fw-bold text-white">歷史 CSV 匯入</a>
+                
                 <a href="index.php" class="btn btn-outline-secondary btn-sm fw-bold">返回排程檢視</a>
                 <a href="logout.php" class="btn btn-danger btn-sm fw-bold">登出系統</a>
             </div>

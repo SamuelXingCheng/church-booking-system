@@ -8,6 +8,65 @@ if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== tru
 
 require_once 'includes/db.php';
 
+function parseCalendarWithAI($raw_text,$target_year, $location_map, &$error_logs) {
+    $api_key =$_ENV['GEMINI_API_KEY'] ?? ''; 
+    if (empty($api_key)) {$error_logs[] = "AI 解析失敗：系統讀不到 GEMINI_API_KEY，請確認 .env 檔案設定。";
+        return '';
+    }
+
+    // 💡 修正模型名稱：Google 目前最新的是 1.5 系列
+    $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview:generateContent?key=' . $api_key;
+
+    $map_json = json_encode($location_map, JSON_UNESCAPED_UNICODE);$prompt = "
+    你是一個專業的資料轉換助理。請分析以下的教會行事曆文字，並萃取出屬於『復興大樓』的預約紀錄。
+    目標年份為：{$target_year}。
+    
+    【場地 ID 對應表】：{$map_json}
+    
+    【萃取規則】：
+    1. 忽略所有非『復興大樓』的地點（如：美國、韓國、新竹等）。
+    2. 自動推算『開始時間』與『結束時間』，格式必須為 YYYY-MM-DD HH:MM:SS。若無具體時間，預設為 08:00:00 到 17:00:00。
+    3. 『申請人』若未提及，填入『總執事室匯入』。
+    4. 輸出必須是純粹的 CSV 格式，不要包含標題列，不要加上任何 Markdown 標記 (如 ```csv)。
+    5. 每一行的格式：資源ID,申請人,開始時間,結束時間,事由,official,approved
+    
+    【原始資料】：\n" . $raw_text;
+
+    $data = [
+        'contents' => [['parts' => [['text' => $prompt]]]],
+        'generationConfig' => ['temperature' => 0.1]
+    ];
+
+    $ch = curl_init($endpoint);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    
+    // ⚠️ 關鍵修復：解決 Windows 本地端開發常遇到的 SSL 憑證阻擋問題
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false); 
+    
+    $response = curl_exec($ch);
+    
+    // 捕捉 cURL 連線層級錯誤
+    if (curl_errno($ch)) {
+        $error_logs[] = "伺服器連線錯誤：" . curl_error($ch);
+        curl_close($ch);
+        return '';
+    }
+    curl_close($ch);
+
+    $result = json_decode($response, true);
+    
+    // 捕捉 Gemini API 層級錯誤 (例如模型名稱打錯、金鑰無效)
+    if (isset($result['error'])) {
+        $error_logs[] = "Gemini API 拒絕請求：" . $result['error']['message'];
+        return '';
+    }
+    
+    return $result['candidates'][0]['content']['parts'][0]['text'] ?? '';
+}
+
 // ==========================================
 // 1. 場地與車輛的名稱對應 ID 字典 
 // (請確認這些數字符合您 phpMyAdmin 裡 resources 表的 ID)
@@ -38,92 +97,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['excel_data'])) {
     $raw_data = $_POST['excel_data'];
     $target_year = (int)$_POST['target_year'];
     
-    $lines = explode("\n", str_replace(array("\r\n", "\r"), "\n", trim($raw_data)));
-    
-    foreach ($lines as $index => $line) {
-        if (trim($line) === '') continue;
-        $cols = explode("\t", $line);
+    // ==========================================
+    // 模式 A：場地預約 (交由 AI 一次性處理)
+    // ==========================================
+    if ($data_type === 'venue') {
         
-        // ==========================================
-        // 模式 A：場地預約解析邏輯
-        // ==========================================
-        if ($data_type === 'venue') {
-            if (trim($cols[0]) === '月' || strpos($line, '項目') !== false) continue;
+        // 傳入 $error_logs 讓函式可以把錯誤訊息帶出來
+        $ai_csv_result = parseCalendarWithAI($raw_data, $target_year, $location_map, $error_logs);
+        
+        // 只有當回傳結果不是空的，才進行 CSV 拆解
+        if (!empty($ai_csv_result)) {
+            $ai_lines = explode("\n", trim($ai_csv_result));
+            foreach ($ai_lines as $csv_line) {
+                if (trim($csv_line) === '') continue;
+                $row = str_getcsv($csv_line);
+                if (count($row) === 7) {
+                    $output_rows[] = $row;
+                }
+            }
+        }
+        
+    }
+    // ==========================================
+    // 模式 B：車輛預約 (舊版邏輯，逐行切斷處理)
+    // ==========================================
+    else if ($data_type === 'vehicle') {
+        
+        $lines = explode("\n", str_replace(array("\r\n", "\r"), "\n", trim($raw_data)));
+        
+        foreach ($lines as $index => $line) {
+            if (trim($line) === '') continue;
+            $cols = explode("\t", $line);
             
-            $cols = array_pad($cols, 8, '');
-            $month = trim($cols[0]);
-            $day_raw = trim($cols[1]);
-            $purpose = trim($cols[3]);
-            $time_raw = trim($cols[5]);
-            $location_raw = trim($cols[6]);
-            $applicant = trim($cols[7]);
-
-            if (!is_numeric($month)) continue;
-
-            preg_match('/^(\d+)/', $day_raw, $day_matches);
-            $day = $day_matches[1] ?? '01';
-            $date_base = sprintf("%04d-%02d-%02d", $target_year, $month, $day);
-
-            $start_time_str = "00:00:00";
-            $end_time_str = "23:59:59";
-            if (!empty($time_raw)) {
-                preg_match_all('/(\d{2}):?(\d{2})/', $time_raw, $time_matches);
-                if (count($time_matches[0]) >= 2) {
-                    $start_time_str = $time_matches[1][0] . ":" . $time_matches[2][0] . ":00";
-                    $end_time_str = $time_matches[1][1] . ":" . $time_matches[2][1] . ":00";
-                }
-            }
-            $final_start = $date_base . ' ' . $start_time_str;
-            $final_end = $date_base . ' ' . $end_time_str;
-
-            $original_location_raw = $location_raw;
-            $location_raw = preg_replace('/復興大樓([一二三四五六七八九十\d]+)、([一二三四五六七八九十\d]+)樓/u', '復興大樓$1樓,復興大樓$2樓', $location_raw);
-
-            $matched_ids = [];
-            foreach ($location_map as $key => $id) {
-                if (strpos($location_raw, $key) !== false) {
-                    $matched_ids[] = $id;
-                    $location_raw = str_replace($key, '', $location_raw);
-                }
-            }
-            $matched_ids = array_unique($matched_ids);
-
-            if (empty($matched_ids)) {
-                $error_logs[] = "第 " . ($index + 1) . " 行的場地無法辨識：「" . ($original_location_raw ?: '未填寫地點') . "」";
-                continue;
-            }
-
-            if (empty($applicant)) $applicant = "總執事室匯入";
-
-            foreach ($matched_ids as $res_id) {
-                $output_rows[] = [$res_id, $applicant, $final_start, $final_end, $purpose, 'official', 'approved'];
-            }
-        } 
-        // ==========================================
-        // 模式 B：車輛預約解析邏輯 (派車單)
-        // ==========================================
-        else if ($data_type === 'vehicle') {
             // 自動跳過標題列
             if (trim($cols[0]) === '序號' || strpos($line, '申請車輛') !== false) continue;
             
             // 車輛表單有 10 個欄位
             $cols = array_pad($cols, 10, '');
             
-            $date_raw = trim($cols[1]);       // e.g. "1/10-1/12" 或 "2025/12/31-2026/1/1"
-            $applicant = trim($cols[2]);      // 申請者
-            $vehicle_raw = trim($cols[3]);    // 申請車輛
-            $driver = trim($cols[5]);         // 駕駛者
-            $destination = trim($cols[8]);    // 目的地
-            $purpose_raw = trim($cols[9]);    // 事由
+            $date_raw = trim($cols[1]);       
+            $applicant = trim($cols[2]);      
+            $vehicle_raw = trim($cols[3]);    
+            $driver = trim($cols[5]);         
+            $destination = trim($cols[8]);    
+            $purpose_raw = trim($cols[9]);    
 
             if (empty($date_raw)) continue;
 
-            // 拆解日期 (處理跨日)
             $date_parts = preg_split('/[-~]/', $date_raw);
             $start_date_str = trim($date_parts[0]);
             $end_date_str = isset($date_parts[1]) ? trim($date_parts[1]) : $start_date_str;
 
-            // 日期格式化函式 (處理 1/1 或是 2026/1/1)
             $format_date = function($d_str) use ($target_year) {
                 $parts = explode('/', $d_str);
                 if (count($parts) == 3) {
@@ -142,11 +166,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['excel_data'])) {
                 continue;
             }
 
-            // 車輛預設一借就是整天
             $final_start = $start_date . ' 00:00:00';
             $final_end = $end_date . ' 23:59:59';
 
-            // 辨識車輛 ID
             $resource_id = null;
             foreach ($vehicle_map as $key => $id) {
                 if (strpos($vehicle_raw, $key) !== false) {
@@ -161,7 +183,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['excel_data'])) {
 
             if (empty($applicant)) $applicant = "總執事室匯入";
 
-            // 整合詳細資訊到事由欄位
             $full_purpose = $purpose_raw;
             if ($destination) $full_purpose .= " [前往: {$destination}]";
             if ($driver) $full_purpose .= " [駕駛: {$driver}]";

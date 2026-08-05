@@ -23,8 +23,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['csv_file'])) {
         
         $success_count = 0;
         $error_count = 0;
+        $failed_details = []; // 新增：用來記錄失敗的詳細資訊
+        $row_num = 1; // 新增：記錄目前的行號 (標題列算第 1 行)
 
-        // 準備 SQL 寫入語法 (對於歷史匯入，我們略過照片和簽名，允許為 NULL)
+        // 準備 SQL 寫入語法
         $sql = "INSERT INTO bookings (
                     resource_id, applicant_name, start_time, end_time, purpose, usage_type, status, 
                     phone, district, approval_token
@@ -36,6 +38,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['csv_file'])) {
 
         // 逐行讀取 CSV
         while (($data = fgetcsv($handle, 1000, ",")) !== FALSE) {
+            $row_num++; // 每讀一筆，行號加 1
+            
             // 確保該行有足夠的欄位
             if (count($data) >= 7) {
                 try {
@@ -51,11 +55,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['csv_file'])) {
                     $success_count++;
                 } catch (PDOException $e) {
                     $error_count++;
+                    // 記錄失敗的行號、申請人與具體的資料庫錯誤訊息
+                    $failed_details[] = "第 {$row_num} 行 (申請人：".htmlspecialchars($data[1]).") 寫入失敗 - 錯誤原因：" . $e->getMessage();
                 }
+            } else {
+                $error_count++;
+                $failed_details[] = "第 {$row_num} 行 格式錯誤 - 欄位數量不足。";
             }
         }
         fclose($handle);
+        
+        // 組合結果訊息
         $message = "<div class='alert alert-success'>匯入完成！成功匯入 {$success_count} 筆紀錄，失敗 {$error_count} 筆。</div>";
+        
+        // 若有失敗紀錄，將明細顯示在畫面上
+        if (!empty($failed_details)) {
+            $message .= "<div class='alert alert-danger fw-bold mb-2'>失敗明細列表：</div><ul class='text-danger small'>";
+            foreach ($failed_details as $err) {
+                $message .= "<li>{$err}</li>";
+            }
+            $message .= "</ul>";
+        }
+        
     } else {
         $message = "<div class='alert alert-danger'>檔案上傳失敗。</div>";
     }
